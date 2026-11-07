@@ -40,7 +40,7 @@ docker compose up -d --build
 If you want to test Redis-backed rate limits/nonce cache, start dev stack with Redis:
 
 ```bash
-./server/start.sh --dev --build
+./server/start.sh --build
 ```
 
 ## Run the security tests

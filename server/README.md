@@ -447,27 +447,171 @@ Environment files are now split by purpose:
   * `server/registry/start.sh`
   * `server/registry/stop.sh`
 
-## Docker Compose
+## Development vs Production Commands
 
-Production relay:
+Run these commands from the **repository root**. Development and production
+use separate launchers, Compose files, and environment files; there is no
+`--production` switch for `server/start.sh`.
+
+| Environment | Start | Build and start | Stop | Environment file | Compose file |
+| --- | --- | --- | --- | --- | --- |
+| Development (Registry + 2 Relays) | `./server/start.sh` | `./server/start.sh --build` | `./server/stop.sh` | `server/.env.dev` | `server/docker-compose.dev.yml` |
+| Production Registry | `./server/registry/start.sh` | `./server/registry/start.sh --build` | `./server/registry/stop.sh` | `server/registry/.env` | `server/registry/docker-compose.yml` |
+| Production Relay | `./server/relay/start.sh` | `./server/relay/start.sh --build` | `./server/relay/stop.sh` | `server/relay/.env` | `server/relay/docker-compose.yml` |
+
+**Development:** The `server/start.sh` launcher enables the `multi` profile by
+default, starting one Registry, two Relays, and their local PostgreSQL/Redis
+dependencies. See [Development Quick Start](#development-quick-start-registry--two-relays)
+for first-time setup and verification.
+
+**Production:** Registry and Relay have independent launchers and must be
+configured and operated separately. The commands above are entrypoints, **not**
+a complete production deployment procedure. Before running them on a production
+host, follow the [Node Operator Guide](../docs/server/NODE_OPERATOR_GUIDE.md)
+and the service-specific documentation linked in the Documentation Map. Review
+production credentials, signing policy, database configuration, networking,
+TLS termination, backups, and deployment/rollback procedures. Do not copy
+`server/.env.dev` into a production `.env` or use the dev credential bootstrap
+script for production.
+
+Avoid starting production services alongside the development stack on the same
+host without first verifying port, container-name, network, and volume
+isolation. Neither environment's stop command should be used to manage the
+other environment.
+
+## Development Quick Start: Registry + Two Relays
+
+This guide is for a developer setting up the server stack on a new laptop.
+Run the commands from the **repository root** unless a step says otherwise.
+It starts one Registry, two independent Relays, and their PostgreSQL/Redis
+dependencies. It does **not** deploy production services.
+
+### 1. Prerequisites
+
+Install Git, Docker Engine with the Docker Compose V2 plugin, and Node.js.
+Verify that Docker is running and your user can access it:
 
 ```bash
-./server/relay/start.sh --build
+git --version
+docker --version
+docker compose version
+node --version
+docker info
 ```
 
-Production registry:
+Clone the repository using its official Git URL, then enter the checkout:
 
 ```bash
-./server/registry/start.sh --build
+git clone <REPOSITORY_URL>
+cd peermesh-app
 ```
 
-Dev/local simulation:
+Replace `<REPOSITORY_URL>` with the repository's actual clone URL. Do not
+run the setup scripts with `sudo` to work around Docker permission problems;
+fix Docker access first to avoid root-owned development files.
+
+### 2. Create the development environment file
 
 ```bash
-./server/start.sh
+cp server/.env.example server/.env.dev
+chmod 600 server/.env.dev
+```
+
+Review `server/.env.dev` before starting. In particular, check the database,
+Redis, Registry, and Relay settings against `server/docker-compose.dev.yml`.
+For a local-only setup, the host bindings and ports are:
+
+| Service | Host address | Container port |
+| --- | --- | --- |
+| Registry | `127.0.0.1:8090` | `8080` |
+| Relay 1 | `127.0.0.1:8091` | `8080` |
+| Relay 2 | `127.0.0.1:8092` | `8080` |
+| PostgreSQL 1 / 2 | `127.0.0.1:5432` / `127.0.0.1:5433` | `5432` |
+| Redis 1 / 2 | `127.0.0.1:6379` / `127.0.0.1:6380` | `6379` |
+
+The host ports are configurable using `REGISTRY_HOST_PORT`,
+`RELAY_1_HOST_PORT`, and `RELAY_2_HOST_PORT`; the corresponding bind addresses
+use `REGISTRY_BIND_IP`, `RELAY_1_BIND_IP`, and `RELAY_2_BIND_IP`.
+`DEV_INFRA_BIND_IP` controls the database/Redis host bindings. Keep them on
+`127.0.0.1` for laptop-only development. `PORT=8080` refers to the service's
+**internal** listening port; it is not the Registry host port.
+
+The development file is local configuration. Do not commit credentials or
+private values from `server/.env.dev`.
+
+### 3. Create the local Registry Admin credential
+
+```bash
+node server/registry/scripts/bootstrap-dev-admin.js
+```
+
+Enter and confirm a password of at least 12 characters. The interactive
+script writes `server/registry/config/admin_credentials.dev.json`, which the
+dev Registry reads through its read-only config mount. The script refuses to
+overwrite an existing credential file. Keep that file private and untracked.
+
+Do not pass the password as a shell argument or store a plaintext password in
+the environment file. The local bootstrap script is not the production
+credential-rotation procedure.
+
+### 4. Validate and start the stack
+
+```bash
+docker compose --env-file server/.env.dev \
+  -f server/docker-compose.dev.yml --profile multi config --quiet
+
 ./server/start.sh --build
+```
+
+The launcher enables the `multi` profile by default. It starts the Registry,
+both Relays, and the separate PostgreSQL/Redis instances needed for local
+multi-relay development. The first build may download images and take longer.
+
+### 5. Verify startup
+
+```bash
+docker compose --env-file server/.env.dev \
+  -f server/docker-compose.dev.yml --profile multi ps
+
+docker compose --env-file server/.env.dev \
+  -f server/docker-compose.dev.yml --profile multi \
+  logs --tail=50 registry relay relay_2
+```
+
+Expect seven running services: `registry`, `relay`, `relay_2`, `postgres`,
+`postgres_2`, `redis`, and `redis_2`. Both PostgreSQL containers should report
+`healthy`. In the logs, look for `registry_listening`, `server_listening`,
+`startup_schema_validation_ok`, and `registry_heartbeat_ok` from both Relays.
+
+The host endpoints are `http://127.0.0.1:8090` (Registry), `:8091` (Relay 1),
+and `:8092` (Relay 2). A `404` response at `/` does not by itself mean a
+service failed; the root path may not be an API route. A repeated
+`federation_not_enabled` / HTTP `403` warning means federation sessions are
+not enabled by the current configuration; basic startup and Registry
+heartbeats can still succeed. Do not treat that warning as proof of a
+successful federation test.
+
+### 6. Stop the development stack
+
+```bash
 ./server/stop.sh
 ```
+
+This stops the dev stack without requesting deletion of its named volumes.
+Do **not** add `--volumes` or manually prune Docker volumes as part of normal
+development shutdown: the volumes may contain important local data.
+
+If startup fails, first check Docker access, whether host ports are already
+in use, whether `.env.dev` has the required values, and the affected service's
+logs. The `server/start.sh` launcher is for **development only**; production
+Relay and Registry have separate launchers listed above.
+
+## Docker Compose
+
+For environment-specific start, build, and stop commands, see
+[Development vs Production Commands](#development-vs-production-commands).
+For direct development Compose commands and optional profiles, see
+[Docker Compose Profiles (Dev)](#docker-compose-profiles-dev).
 
 ## Migrations
 
@@ -604,40 +748,54 @@ and `FEDERATION_SELF_ID` are used to prevent self-sync and detect loops via
 
 ## Docker Compose Profiles (Dev)
 
-The dev compose file (`docker-compose.dev.yml`) uses `profiles` to keep
-optional services disabled by default. Only services without profiles start
-automatically.
+The development stack uses `server/docker-compose.dev.yml` and
+`server/.env.dev`. Run the following commands from the repository root.
 
-Examples:
-
-```bash
-# Default (relay + postgres only)
-docker compose -f docker-compose.dev.yml up -d
-
-# Enable multi-instance + Redis
-docker compose -f docker-compose.dev.yml --profile multi up -d
-
-# Enable multi-instance + Redis + metrics stack
-docker compose -f docker-compose.dev.yml --profile multi --profile metrics up -d
-```
-
-Using the helper scripts:
+For normal development, prefer the helper scripts:
 
 ```bash
-# Dev (auto enables multi by default)
-./server/start.sh
+# Start Registry + two Relays and their dependencies
 ./server/start.sh --build
 
-# Dev with explicit profiles
-./server/start.sh --profiles multi
+# Start with optional metrics
 ./server/start.sh --profiles multi,metrics
 
-# Stop selected profiles
-./server/stop.sh --profiles multi,metrics
-
-# Build selected profiles
-./server/relay/scripts/build.sh --dev --profiles multi
+# Stop the development stack
+./server/stop.sh
 ```
+
+The launcher enables the `multi` profile by default.
+
+For direct Docker Compose operations, explicitly select the development
+environment file and the required profiles:
+
+```bash
+# Default Compose services (without optional profiles)
+docker compose --project-name server \
+  --env-file server/.env.dev \
+  -f server/docker-compose.dev.yml up -d
+
+# Registry + two Relays
+docker compose --project-name server \
+  --env-file server/.env.dev \
+  -f server/docker-compose.dev.yml \
+  --profile multi up -d
+
+# Registry + two Relays + metrics
+docker compose --project-name server \
+  --env-file server/.env.dev \
+  -f server/docker-compose.dev.yml \
+  --profile multi --profile metrics up -d
+```
+
+Use the same project name, environment file, and profiles when inspecting
+or stopping services through Docker Compose. The default project name is
+`server`; changing `COMPOSE_PROJECT_NAME` requires corresponding isolated
+container-name settings in the development launcher.
+
+Optional profiles are not enabled unless explicitly selected. For details
+about service ports, Registry Admin credentials, startup verification, and
+safe shutdown, see **Development Quick Start: Registry + Two Relays** above.
 
 ## Systemd + Logrotate (Example)
 

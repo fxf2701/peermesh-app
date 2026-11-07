@@ -1,65 +1,92 @@
 #!/bin/sh
-set -e
+set -eu
 
-ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ENV_FILE="$ROOT_DIR/server/.env.dev"
+COMPOSE_FILE="$ROOT_DIR/server/docker-compose.dev.yml"
+
+# Compose defaults to "server" because the Compose file is under server/.
+# An explicit project name must be accompanied by isolated container names.
+PROJECT_NAME="${COMPOSE_PROJECT_NAME:-server}"
+
+if [ "$PROJECT_NAME" != "server" ]; then
+  case "$PROJECT_NAME" in
+    *[!a-zA-Z0-9_-]*|"")
+      echo "Invalid COMPOSE_PROJECT_NAME" >&2
+      exit 1
+      ;;
+  esac
+
+  for variable in \
+    REGISTRY_CONTAINER_NAME RELAY_1_CONTAINER_NAME RELAY_2_CONTAINER_NAME \
+    POSTGRES_1_CONTAINER_NAME POSTGRES_2_CONTAINER_NAME \
+    REDIS_1_CONTAINER_NAME REDIS_2_CONTAINER_NAME \
+    PROMETHEUS_CONTAINER_NAME GRAFANA_CONTAINER_NAME BACKUP_CONTAINER_NAME
+  do
+    eval "value=\${$variable:-}"
+    case "$value" in
+      "$PROJECT_NAME"-*) ;;
+      *)
+        echo "Missing isolated container name: $variable" >&2
+        exit 1
+        ;;
+    esac
+  done
+fi
+
+if [ ! -f "$ENV_FILE" ]; then
+  echo "Missing required development environment file: $ENV_FILE" >&2
+  exit 1
+fi
+
+DEV_UID="${DEV_UID:-$(id -u)}"
+DEV_GID="${DEV_GID:-$(id -g)}"
+export DEV_UID DEV_GID
 
 cd "$ROOT_DIR"
 
-profiles_list=""
-volumes_flag=""
 
-print_usage() {
-  cat >&2 <<'USAGE'
-Usage: server/stop.sh [--profiles profile1,profile2] [--volumes]
+PROFILES_LIST="multi"
 
-This launcher stops the local dev stack only.
-It uses:
-  - server/docker-compose.dev.yml
-  - default profile: multi
-USAGE
-}
-
-while [ $# -gt 0 ]; do
+while [ "$#" -gt 0 ]; do
   case "$1" in
     --profiles)
       shift
-      if [ -z "${1:-}" ]; then
-        echo "--profiles requires a comma-separated list" >&2
+      [ "$#" -gt 0 ] || {
+        echo "--profiles requires a value" >&2
         exit 1
-      fi
-      profiles_list="$1"
+      }
+      PROFILES_LIST="$1"
       ;;
     --volumes|-v)
-      volumes_flag="--volumes"
+      echo "Volume deletion is disabled in stop.sh" >&2
+      exit 1
       ;;
     --help|-h)
-      print_usage
+      echo "Usage: server/stop.sh [--profiles multi,metrics]"
       exit 0
       ;;
     *)
       echo "Unknown option: $1" >&2
-      print_usage >&2
       exit 1
       ;;
   esac
   shift
 done
 
-profile_args=""
-if [ -z "$profiles_list" ]; then
-  profiles_list="multi"
-fi
+set -- docker compose \
+  --project-name "$PROJECT_NAME" \
+  --env-file "$ENV_FILE" \
+  -f "$COMPOSE_FILE"
 
-if [ -n "$profiles_list" ]; then
-  old_ifs="$IFS"
-  IFS=","
-  for profile in $profiles_list; do
-    profile_trimmed="$(echo "$profile" | xargs)"
-    if [ -n "$profile_trimmed" ]; then
-      profile_args="$profile_args --profile $profile_trimmed"
-    fi
-  done
-  IFS="$old_ifs"
-fi
+OLD_IFS="$IFS"
+IFS=","
+for profile in $PROFILES_LIST; do
+  profile="$(printf '%s' "$profile" | xargs)"
+  [ -n "$profile" ] && set -- "$@" --profile "$profile"
+done
+IFS="$OLD_IFS"
 
-docker compose -f docker-compose.dev.yml $profile_args down $volumes_flag
+set -- "$@" down
+
+exec "$@"

@@ -1,83 +1,94 @@
 #!/bin/sh
-set -e
+set -eu
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 ENV_FILE="$ROOT_DIR/server/.env.dev"
-COMPOSE_FILE="-f $ROOT_DIR/server/docker-compose.dev.yml"
-BUILD_FLAG=""
-PROFILES_LIST=""
+COMPOSE_FILE="$ROOT_DIR/server/docker-compose.dev.yml"
+
+# Compose defaults to "server" because the Compose file is under server/.
+# An explicit project name must be accompanied by isolated container names.
+PROJECT_NAME="${COMPOSE_PROJECT_NAME:-server}"
+
+if [ "$PROJECT_NAME" != "server" ]; then
+  case "$PROJECT_NAME" in
+    *[!a-zA-Z0-9_-]*|"")
+      echo "Invalid COMPOSE_PROJECT_NAME" >&2
+      exit 1
+      ;;
+  esac
+
+  for variable in \
+    REGISTRY_CONTAINER_NAME RELAY_1_CONTAINER_NAME RELAY_2_CONTAINER_NAME \
+    POSTGRES_1_CONTAINER_NAME POSTGRES_2_CONTAINER_NAME \
+    REDIS_1_CONTAINER_NAME REDIS_2_CONTAINER_NAME \
+    PROMETHEUS_CONTAINER_NAME GRAFANA_CONTAINER_NAME BACKUP_CONTAINER_NAME
+  do
+    eval "value=\${$variable:-}"
+    case "$value" in
+      "$PROJECT_NAME"-*) ;;
+      *)
+        echo "Missing isolated container name: $variable" >&2
+        exit 1
+        ;;
+    esac
+  done
+fi
+
+if [ ! -f "$ENV_FILE" ]; then
+  echo "Missing required development environment file: $ENV_FILE" >&2
+  exit 1
+fi
+
+DEV_UID="${DEV_UID:-$(id -u)}"
+DEV_GID="${DEV_GID:-$(id -g)}"
+export DEV_UID DEV_GID
 
 cd "$ROOT_DIR"
 
-print_usage() {
-  cat >&2 <<'USAGE'
-Usage: server/start.sh [--build] [--profiles profile1,profile2]
 
-This launcher is for the local dev stack only.
-It uses:
-  - server/docker-compose.dev.yml
-  - server/.env.dev
+BUILD_FLAG=""
+PROFILES_LIST="multi"
 
-Examples:
-  server/start.sh
-  server/start.sh --build
-  server/start.sh --profiles multi,metrics
-USAGE
-}
-
-while [ $# -gt 0 ]; do
+while [ "$#" -gt 0 ]; do
   case "$1" in
     --build)
       BUILD_FLAG="--build"
       ;;
     --profiles)
       shift
-      if [ -z "${1:-}" ]; then
-        echo "--profiles requires a comma-separated list" >&2
+      [ "$#" -gt 0 ] || {
+        echo "--profiles requires a value" >&2
         exit 1
-      fi
+      }
       PROFILES_LIST="$1"
       ;;
     --help|-h)
-      print_usage
+      echo "Usage: server/start.sh [--build] [--profiles multi,metrics]"
       exit 0
       ;;
     *)
       echo "Unknown option: $1" >&2
-      print_usage
       exit 1
       ;;
   esac
   shift
 done
 
-# Dev mode should boot the full local simulation by default:
-# registry + relay + relay_2 + postgres/postgres_2 + redis/redis_2.
-# Metrics remain opt-in via: --profiles multi,metrics
-if [ -z "$PROFILES_LIST" ]; then
-  PROFILES_LIST="multi"
-fi
+set -- docker compose \
+  --project-name "$PROJECT_NAME" \
+  --env-file "$ENV_FILE" \
+  -f "$COMPOSE_FILE"
 
-PROFILE_ARGS=""
-if [ -n "$PROFILES_LIST" ]; then
-  OLD_IFS="$IFS"
-  IFS=","
-  for profile in $PROFILES_LIST; do
-    # xargs trims whitespace and is available on common Linux/macOS dev machines.
-    profile_trimmed="$(echo "$profile" | xargs)"
-    if [ -n "$profile_trimmed" ]; then
-      PROFILE_ARGS="$PROFILE_ARGS --profile $profile_trimmed"
-    fi
-  done
-  IFS="$OLD_IFS"
-fi
+OLD_IFS="$IFS"
+IFS=","
+for profile in $PROFILES_LIST; do
+  profile="$(printf '%s' "$profile" | xargs)"
+  [ -n "$profile" ] && set -- "$@" --profile "$profile"
+done
+IFS="$OLD_IFS"
 
-ENV_FILE_ARG=""
-if [ -f "$ENV_FILE" ]; then
-  ENV_FILE_ARG="--env-file $ENV_FILE"
-else
-  echo "Warning: env file not found: $ENV_FILE" >&2
-fi
+set -- "$@" up
+[ -z "$BUILD_FLAG" ] || set -- "$@" "$BUILD_FLAG"
+set -- "$@" -d
 
-# shellcheck disable=SC2086
-exec docker compose $COMPOSE_FILE $ENV_FILE_ARG $PROFILE_ARGS up $BUILD_FLAG -d
+exec "$@"

@@ -22,7 +22,7 @@ DB_CONN_TIMEOUT_MS=500
 Restart relay after changes:
 
 ```bash
-./server/start.sh --dev --build
+./server/start.sh --build
 ```
 
 ## Run the storage/performance test script
