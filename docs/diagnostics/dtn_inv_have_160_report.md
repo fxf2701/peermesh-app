@@ -8,10 +8,12 @@ forensic limitation that the DB snapshot was copied at 14:25 rather than at
 at the packet timestamp the DB contains exactly **160 valid NORMAL-tier
 events**, and the received packet reports exactly `ids=160`.
 
-The ordered list is in:
+The original investigation reconstructed an ordered list and referenced two diagnostic artifacts:
 
-* [candidate_inv_have_160.csv](../../artifacts/candidate_inv_have_160.csv)
-* [candidate_inv_have_160.json](../../artifacts/candidate_inv_have_160.json)
+* `artifacts/candidate_inv_have_160.csv`
+* `artifacts/candidate_inv_have_160.json`
+
+Neither artifact is included in the current public repository. The SQL query and Kotlin reconstruction utility document the reconstruction method, but the original database snapshot and ordered event-ID list are not provided. Consequently, the historical 160-ID reconstruction cannot be independently verified from the published repository alone.
 
 The list is ordered exactly as `DtnForwardPolicy.sortForTransfer()` uses for
 NORMAL tier: `priority ASC`, `created_t ASC`, `event_id ASC`.

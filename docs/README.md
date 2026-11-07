@@ -37,8 +37,8 @@ Use this index to find product information, development guidance, technical spec
 | [group_invitations](group_invitations/) | Group invitation review material; see also the [Android invitation documentation](../android/docs/group_invitations/README.md). |
 | [assets](assets/) | Branding guidance and visual assets. |
 | [public](public/) | About-screen content, user guides, and policies intended for publication. |
-| [private](private/) | Internal product planning, risk analyses, release preparation, and development-environment notes. |
-| [private/beta](private/beta/README.md) | Beta program specifications, feedback, and release checklists. |
+| private (not included) | Internal product planning, risk analyses, release preparation, and development-environment notes. Not included in the public source distribution. |
+| private/beta (not included) | Beta program specifications, feedback, and release checklists. Not included in the public source distribution. |
 
 ## Common Entry Points
 
