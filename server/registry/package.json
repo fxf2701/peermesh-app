@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Small SQLite-backed relay registry service for PeerMesh.",
   "main": "src/index.js",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "private": true,
   "scripts": {
     "admin:hash-password": "node scripts/hash-admin-password.js",

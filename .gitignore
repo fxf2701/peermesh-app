@@ -32,3 +32,10 @@ android/keystore/
 
 # Local BLE debug artifacts
 tmp_ble/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Local legacy BLE source archive
+/android/transport/src/main/java/app/peermesh/transport/ble/BleMeshTransport.zip
