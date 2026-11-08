@@ -235,31 +235,151 @@ function setStatus(el, text, isError) {
   el.style.color = isError ? "#a12b2b" : "#4b443b";
 }
 
-async function changePassword() {
-  const currentPassword = window.prompt("Current password:", "");
-  if (currentPassword === null) return;
-  const newPassword = window.prompt("New password:", "");
-  if (newPassword === null) return;
+const passwordDialog = document.getElementById("change-password-dialog");
+const passwordForm = document.getElementById("change-password-form");
+const passwordCurrent = document.getElementById("password-current");
+const passwordNew = document.getElementById("password-new");
+const passwordConfirm = document.getElementById("password-confirm");
+const passwordShow = document.getElementById("password-show");
+const passwordCancel = document.getElementById("password-cancel");
+const passwordSubmit = document.getElementById("password-submit");
+const passwordDialogStatus = document.getElementById("password-dialog-status");
+
+let passwordRequestPending = false;
+
+function resetPasswordDialog() {
+  if (!passwordForm) return;
+  passwordForm.reset();
+  for (const input of [passwordCurrent, passwordNew, passwordConfirm]) {
+    input.type = "password";
+  }
+  if (passwordDialogStatus) setStatus(passwordDialogStatus, "", false);
+}
+
+function changePassword() {
+  if (!passwordDialog || passwordRequestPending) return;
+  resetPasswordDialog();
+  passwordDialog.showModal();
+  passwordCurrent.focus();
+}
+
+function closePasswordDialog() {
+  if (!passwordDialog || passwordRequestPending) return;
+  passwordDialog.close();
+}
+
+async function submitPasswordChange(event) {
+  event.preventDefault();
+  if (passwordRequestPending || !passwordDialog?.open) return;
+
+  const currentPassword = passwordCurrent.value;
+  const newPassword = passwordNew.value;
+  const confirmPassword = passwordConfirm.value;
+
+  function error(message) {
+    setStatus(passwordDialogStatus, message, true);
+  }
+
+  if (!currentPassword) {
+    error("Enter your current password.");
+    passwordCurrent.focus();
+    return;
+  }
   if (newPassword.length < 8) {
-    showToast("Password must be at least 8 characters.", true);
-    if (accountStatus) setStatus(accountStatus, "Password too short.", true);
+    error("Password must be at least 8 characters.");
+    passwordNew.focus();
     return;
   }
-  const res = await fetch("/admin/api/auth/change-password", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      current_password: currentPassword,
-      new_password: newPassword,
-    }),
+  if (newPassword !== confirmPassword) {
+    error("New passwords do not match.");
+    passwordConfirm.focus();
+    return;
+  }
+
+  passwordRequestPending = true;
+  passwordSubmit.disabled = true;
+  passwordCancel.disabled = true;
+  passwordSubmit.textContent = "Updating...";
+  setStatus(passwordDialogStatus, "Updating password...", false);
+
+  try {
+    const res = await fetch("/admin/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    });
+
+    if (res.status === 401) {
+      // A 401 can mean an expired session OR an incorrect current password.
+      // Check session status before deciding whether to redirect.
+      let sessionValid = false;
+      try {
+        const sessionResponse = await fetch("/admin/api/auth/me");
+        sessionValid = sessionResponse.ok;
+      } catch (_) {
+        error("Unable to verify session. Please try again.");
+        return;
+      }
+
+      if (!sessionValid) {
+        resetPasswordDialog();
+        passwordDialog.close();
+        window.location.href = "/admin/login";
+        return;
+      }
+
+      error("Current password is incorrect.");
+      passwordCurrent.focus();
+      return;
+    }
+
+    if (!res.ok) {
+      error("Unable to update password. Please try again.");
+      return;
+    }
+
+    resetPasswordDialog();
+    passwordDialog.close();
+    if (accountStatus) {
+      setStatus(accountStatus, "Password updated. Please log in again.", false);
+    }
+    showToast("Password updated. Please log in again.", false);
+    window.location.href = "/admin/login";
+  } catch (_) {
+    error("Network error. Please try again.");
+  } finally {
+    passwordRequestPending = false;
+    passwordSubmit.disabled = false;
+    passwordCancel.disabled = false;
+    passwordSubmit.textContent = "Update Password";
+  }
+}
+
+if (passwordDialog) {
+  passwordDialog.addEventListener("cancel", (event) => {
+    if (passwordRequestPending) event.preventDefault();
   });
-  if (!res.ok) {
-    showToast("Failed to change password.", true);
-    if (accountStatus) setStatus(accountStatus, "Change password failed.", true);
-    return;
-  }
-  showToast("Password updated.", false);
-  if (accountStatus) setStatus(accountStatus, "Password updated.", false);
+  passwordDialog.addEventListener("close", resetPasswordDialog);
+}
+
+if (passwordCancel) {
+  passwordCancel.addEventListener("click", closePasswordDialog);
+}
+
+if (passwordShow) {
+  passwordShow.addEventListener("change", () => {
+    const type = passwordShow.checked ? "text" : "password";
+    for (const input of [passwordCurrent, passwordNew, passwordConfirm]) {
+      input.type = type;
+    }
+  });
+}
+
+if (passwordForm) {
+  passwordForm.addEventListener("submit", submitPasswordChange);
 }
 
 async function login(ev) {

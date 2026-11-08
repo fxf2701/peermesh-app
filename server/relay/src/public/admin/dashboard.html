@@ -233,6 +233,42 @@
       <span id="footer-session" class="muted"></span>
     </footer>
 
+
+    <dialog id="change-password-dialog" class="password-dialog"
+            aria-labelledby="change-password-title">
+      <form id="change-password-form" novalidate>
+        <h2 id="change-password-title">Change Password</h2>
+        <p class="muted">Update your Relay Admin password.</p>
+
+        <label for="password-current">Current password</label>
+        <input id="password-current" type="password"
+               autocomplete="current-password" required />
+
+        <label for="password-new">New password</label>
+        <input id="password-new" type="password"
+               autocomplete="new-password" minlength="8" required />
+
+        <label for="password-confirm">Confirm new password</label>
+        <input id="password-confirm" type="password"
+               autocomplete="new-password" required />
+
+        <label class="password-visibility">
+          <input id="password-show" type="checkbox" />
+          Show passwords
+        </label>
+
+        <div id="password-dialog-status" class="status"
+             role="status" aria-live="polite"></div>
+
+        <div class="actions-row password-dialog-actions">
+          <button type="button" id="password-cancel"
+                  class="pill-button">Cancel</button>
+          <button type="submit" id="password-submit"
+                  class="pill-button">Update Password</button>
+        </div>
+      </form>
+    </dialog>
+
     <script src="/admin/assets/admin.js"></script>
   </body>
 </html>
