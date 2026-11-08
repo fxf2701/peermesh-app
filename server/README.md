@@ -554,6 +554,42 @@ Do not pass the password as a shell argument or store a plaintext password in
 the environment file. The local bootstrap script is not the production
 credential-rotation procedure.
 
+### 3a. Bootstrap Relay Admin credentials (independent per Relay)
+
+The two development Relays use separate files. Relay 1 keeps the existing
+`server/relay/config/admin_auth.json`; Relay 2 uses
+`server/relay/config/admin_auth_2.json`. Existing Relay 1 credentials are **not**
+overwritten or copied to Relay 2. Create each missing credential interactively
+before starting the multi-relay stack:
+
+```bash
+node server/relay/scripts/bootstrap-dev-admin.js
+node server/relay/scripts/bootstrap-dev-admin.js --file server/relay/config/admin_auth_2.json
+```
+
+Bootstrap refuses to overwrite existing credentials. Each password must have at
+least 12 characters. Do not commit either credential file.
+
+### 3b. Change Admin passwords
+
+All commands prompt for the **current** password, then the new password twice.
+They require a terminal and never accept password arguments:
+
+```bash
+node server/relay/scripts/set-admin-password.js
+node server/relay/scripts/set-admin-password.js --file server/relay/config/admin_auth_2.json
+node server/registry/scripts/reset-admin-password.js
+```
+
+Relay sessions are rejected after their credential changes. Registry loads
+credentials at startup, so **restart only Registry** after a Registry password
+change to activate it and invalidate existing sessions. These are authenticated
+password changes, not lost-password recovery; for lost passwords, use a
+separate operator-controlled recovery procedure.
+
+**Production:** Use `--file` with the correct server-local credential path and
+follow the operator guide. Never copy development credentials to Production.
+
 ### 4. Validate and start the stack
 
 ```bash

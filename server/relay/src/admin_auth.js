@@ -60,12 +60,27 @@ function saveAdminAuth({ config, username, passwordHash }) {
     password_hash: passwordHash,
     updated_at: new Date().toISOString(),
   };
-  fs.mkdirSync(path.dirname(authFile), { recursive: true });
-  fs.writeFileSync(authFile, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
+  const dir = path.dirname(authFile);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const temporary = path.join(dir, `.${path.basename(authFile)}.${crypto.randomBytes(16).toString("hex")}.tmp`);
+  let fd;
   try {
-    fs.chmodSync(authFile, 0o600);
+    if (fs.existsSync(authFile)) {
+      const stat = fs.lstatSync(authFile);
+      if (!stat.isFile() || stat.nlink !== 1) return { ok: false, error: "unsafe_auth_file" };
+    }
+    fd = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW || 0), 0o600);
+    fs.writeFileSync(fd, `${JSON.stringify(payload, null, 2)}\n`);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd); fd = undefined;
+    fs.renameSync(temporary, authFile);
+    const dirfd = fs.openSync(dir, fs.constants.O_RDONLY);
+    try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
   } catch (err) {
-    // Ignore chmod errors on non-POSIX filesystems.
+    return { ok: false, error: "auth_write_failed", details: err };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+    try { fs.unlinkSync(temporary); } catch (err) { if (err.code !== "ENOENT") throw err; }
   }
   return { ok: true, authFile };
 }
@@ -116,20 +131,27 @@ function buildClearCookie({ secure }) {
   return parts.join("; ");
 }
 
-function createSession({ username, ttlSeconds }) {
+function createSession({ username, ttlSeconds, passwordHash }) {
   const sessionId = crypto.randomBytes(SESSION_BYTES).toString("hex");
   const expiresAt = Date.now() + ttlSeconds * 1000;
-  sessions.set(sessionId, { username, expiresAt });
+  sessions.set(sessionId, { username, expiresAt, passwordHash });
   return sessionId;
 }
 
-function getSession(sessionId) {
+function getSession(sessionId, config) {
   if (!sessionId) return null;
   const entry = sessions.get(sessionId);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
     sessions.delete(sessionId);
     return null;
+  }
+  if (config) {
+    const auth = loadAdminAuth({ config });
+    if (!auth.ok || auth.username !== entry.username || auth.passwordHash !== entry.passwordHash) {
+      sessions.delete(sessionId);
+      return null;
+    }
   }
   return entry;
 }

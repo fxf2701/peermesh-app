@@ -71,6 +71,7 @@ services:
       AUDIT_LOG_ENABLED: 1
       AUDIT_LOG_PATH: /app/data/audit.log
       AUDIT_LOG_SECRET: dev-audit-secret
+      ADMIN_AUTH_FILE: /app/config/admin_auth.json
     ports:
       - "${RELAY_1_BIND_IP:-127.0.0.1}:${RELAY_1_HOST_PORT:-8091}:8080"
     volumes:
@@ -135,6 +136,7 @@ services:
       AUDIT_LOG_ENABLED: 1
       AUDIT_LOG_PATH: /app/data/audit.log
       AUDIT_LOG_SECRET: dev-audit-secret-2
+      ADMIN_AUTH_FILE: /app/config/admin_auth_2.json
     ports:
       - "${RELAY_2_BIND_IP:-127.0.0.1}:${RELAY_2_HOST_PORT:-8092}:8080"
     volumes:

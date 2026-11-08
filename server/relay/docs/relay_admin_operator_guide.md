@@ -72,17 +72,15 @@ Default path:
 Recommended initialization:
 
 ```bash
-cd /path/to/repo/server/relay
-cp config/admin_auth.example.json config/admin_auth.json
-./scripts/reset-admin-password.sh 'change-this-admin-password'
+cd /path/to/repo
+node server/relay/scripts/bootstrap-dev-admin.js --file server/relay/config/admin_auth.json
 ```
 
 What this does:
 
-* keeps the username as `admin` unless you override it
-* replaces the placeholder hash with a real password hash
-* writes the final file to `server/relay/config/admin_auth.json`
-* uses local `node` if available, otherwise falls back to `docker compose run` on the relay host
+* creates a new Admin credential with username `admin`, without replacing an existing file
+* prompts for and confirms a password of at least 12 characters without command-line exposure
+* requires Node.js on the operator host and access to the repository scripts
 
 Expected file shape:
 
@@ -259,11 +257,16 @@ Trust assignment and relay verification belong to Registry administration.
 - Settings are read-only; edits require `.env` changes and a relay restart.
 - Discovery toggle stores intent only (auto-connect logic is Phase 3).
 
-## 13) Password Reset
+## 13) Password Change
 
-If the password is forgotten, reset in terminal:
+To change a known password, run this from the repository root on a host with
+Node.js. The script prompts for the current password and the new password twice:
 
 ```bash
-cd /path/to/repo/server/relay
-./scripts/reset-admin-password.sh <new_password>
+cd /path/to/repo
+node server/relay/scripts/set-admin-password.js --file server/relay/config/admin_auth.json
 ```
+
+This command does not recover a forgotten password. Lost-password recovery
+requires a separate authorized operator procedure. Existing Relay Admin sessions
+are rejected after the credential hash changes.

@@ -541,6 +541,13 @@ function createRouter({
     const adminHandled = await adminRouter.route(req, res);
     if (adminHandled) return;
 
+    if (req.method === "GET" && pathname === "/") {
+      res.statusCode = 302;
+      res.setHeader("Location", "/admin");
+      res.end();
+      return;
+    }
+
     if (requiresAppRequestSignature(req, pathname) && req.method === "GET") {
       const valid = await verifyAppRequestSignature(req, res, {
         requestTarget,

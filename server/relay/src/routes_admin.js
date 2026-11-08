@@ -28,7 +28,7 @@ const {
   isPeerMappingActive,
 } = require("./peer_mapping_state");
 
-const MIN_PASSWORD_LENGTH = 8;
+const MIN_PASSWORD_LENGTH = 12;
 
 function createAdminRouter({
   config,
@@ -159,7 +159,7 @@ function createAdminRouter({
       return true;
     }
 
-    const sessionId = createSession({ username, ttlSeconds: sessionTtlSeconds });
+    const sessionId = createSession({ username, ttlSeconds: sessionTtlSeconds, passwordHash: auth.passwordHash });
     res.setHeader(
       "Set-Cookie",
       buildSessionCookie({
@@ -189,7 +189,7 @@ function createAdminRouter({
 
   async function handleSessionStatus(req, res) {
     const sessionId = getSessionId(req);
-    const session = getSession(sessionId);
+    const session = getSession(sessionId, config);
     if (!session) {
       sendJson(res, 401, { error: { code: "unauthorized", message: "Not authenticated." } });
       return true;
@@ -204,7 +204,7 @@ function createAdminRouter({
 
   async function handleChangePassword(req, res) {
     const sessionId = getSessionId(req);
-    const session = getSession(sessionId);
+    const session = getSession(sessionId, config);
     if (!session) {
       sendJson(res, 401, { error: { code: "unauthorized", message: "Not authenticated." } });
       return true;
@@ -252,7 +252,7 @@ function createAdminRouter({
 
   function requireSession(req, res) {
     const sessionId = getSessionId(req);
-    const session = getSession(sessionId);
+    const session = getSession(sessionId, config);
     if (!session) {
       sendJson(res, 401, { error: { code: "unauthorized", message: "Not authenticated." } });
       return null;

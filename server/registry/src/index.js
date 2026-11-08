@@ -1649,6 +1649,13 @@ async function handleRequest(req, res) {
   res.setHeader("X-Request-Id", requestId);
 
   try {
+    if (req.method === "GET" && path === "/") {
+      res.statusCode = 302;
+      res.setHeader("Location", "/admin");
+      res.end();
+      return;
+    }
+
     if (req.method === "GET" && (path === "/healthz" || path === "/health")) {
       return sendJson(res, 200, { status: "ok", role: "registry" });
     }
