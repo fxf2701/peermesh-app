@@ -1,3 +1,4 @@
+const { validateAdminSessionCookieName } = require("./admin_cookie_name");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -64,15 +65,42 @@ function saveAdminAuth({ config, username, passwordHash }) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const temporary = path.join(dir, `.${path.basename(authFile)}.${crypto.randomBytes(16).toString("hex")}.tmp`);
   let fd;
+  let originalStat = null;
   try {
     if (fs.existsSync(authFile)) {
       const stat = fs.lstatSync(authFile);
       if (!stat.isFile() || stat.nlink !== 1) return { ok: false, error: "unsafe_auth_file" };
+      originalStat = stat;
     }
     fd = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW || 0), 0o600);
     fs.writeFileSync(fd, `${JSON.stringify(payload, null, 2)}\n`);
+    if (originalStat) {
+      const temporaryStat = fs.fstatSync(fd);
+      if (
+        temporaryStat.uid !== originalStat.uid ||
+        temporaryStat.gid !== originalStat.gid
+      ) {
+        fs.fchownSync(fd, originalStat.uid, originalStat.gid);
+      }
+      fs.fchmodSync(fd, 0o600);
+    }
     fs.fsyncSync(fd);
     fs.closeSync(fd); fd = undefined;
+
+    if (originalStat) {
+      const currentStat = fs.lstatSync(authFile);
+      if (
+        !currentStat.isFile() ||
+        currentStat.nlink !== 1 ||
+        currentStat.dev !== originalStat.dev ||
+        currentStat.ino !== originalStat.ino
+      ) {
+        return { ok: false, error: "auth_file_changed" };
+      }
+    } else if (fs.existsSync(authFile)) {
+      return { ok: false, error: "auth_file_changed" };
+    }
+
     fs.renameSync(temporary, authFile);
     const dirfd = fs.openSync(dir, fs.constants.O_RDONLY);
     try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
@@ -107,9 +135,10 @@ function isSecureRequest(req) {
   return false;
 }
 
-function buildSessionCookie({ sessionId, maxAgeSeconds, secure }) {
+function buildSessionCookie({ sessionId, maxAgeSeconds, secure, cookieName = "admin_session" }) {
+  validateAdminSessionCookieName(cookieName);
   const parts = [
-    `admin_session=${sessionId}`,
+    `${cookieName}=${sessionId}`,
     "Path=/",
     "HttpOnly",
     "SameSite=Lax",
@@ -119,9 +148,10 @@ function buildSessionCookie({ sessionId, maxAgeSeconds, secure }) {
   return parts.join("; ");
 }
 
-function buildClearCookie({ secure }) {
+function buildClearCookie({ secure, cookieName = "admin_session" }) {
+  validateAdminSessionCookieName(cookieName);
   const parts = [
-    "admin_session=",
+    `${cookieName}=`,
     "Path=/",
     "HttpOnly",
     "SameSite=Lax",
@@ -161,9 +191,10 @@ function clearSession(sessionId) {
   sessions.delete(sessionId);
 }
 
-function getSessionId(req) {
+function getSessionId(req, cookieName = "admin_session") {
+  validateAdminSessionCookieName(cookieName);
   const cookies = parseCookies(req);
-  return cookies.admin_session || null;
+  return cookies[cookieName] || null;
 }
 
 module.exports = {

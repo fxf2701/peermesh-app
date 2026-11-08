@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Local environment
+.env
+.env.*
+
+# Runtime data
+data/
+data_2/
+backups/
+backups_2/
+logs/
+
+# Secrets and local configuration
+config/
+secrets/
+
+# Local artifacts
+*.log
+*.bak
+*.tmp

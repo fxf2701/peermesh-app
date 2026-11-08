@@ -135,7 +135,7 @@ Proposed table:
 
 Admin auth is file-based and session-oriented for internal use:
 
-- Admin account stored in `ADMIN_AUTH_FILE` (default relay config file under `server/relay/config/admin_auth.json`).
+- Admin account stored in `ADMIN_AUTH_FILE` (container path `/app/admin-secrets/admin_auth.json`, backed by an instance-specific host secrets directory).
 - Login issues an `HttpOnly` session cookie (`admin_session`).
 - Logout clears the session cookie.
 - Password changes update the auth file on disk.

@@ -28,7 +28,7 @@ const {
   isPeerMappingActive,
 } = require("./peer_mapping_state");
 
-const MIN_PASSWORD_LENGTH = 12;
+const MIN_PASSWORD_LENGTH = 8;
 
 function createAdminRouter({
   config,
@@ -41,6 +41,7 @@ function createAdminRouter({
   metrics,
 }) {
   const sessionTtlSeconds = config.adminSessionTtlSeconds || 8 * 60 * 60;
+  const sessionCookieName = config.adminSessionCookieName || "admin_session";
   const publicRoot = path.resolve(process.cwd(), "src/public/admin");
   const repoRoot = path.resolve(__dirname, "..", "..");
   const publicTokenPath = path.join(config.dataDir || "./data", "public_token.txt");
@@ -166,6 +167,7 @@ function createAdminRouter({
         sessionId,
         maxAgeSeconds: sessionTtlSeconds,
         secure: isSecureRequest(req),
+        cookieName: sessionCookieName,
       })
     );
     sendJson(res, 200, { ok: true, username });
@@ -173,7 +175,7 @@ function createAdminRouter({
   }
 
   async function handleLogout(req, res) {
-    const sessionId = getSessionId(req);
+    const sessionId = getSessionId(req, sessionCookieName);
     if (sessionId) {
       clearSession(sessionId);
     }
@@ -181,6 +183,7 @@ function createAdminRouter({
       "Set-Cookie",
       buildClearCookie({
         secure: isSecureRequest(req),
+        cookieName: sessionCookieName,
       })
     );
     sendJson(res, 200, { ok: true });
@@ -188,7 +191,7 @@ function createAdminRouter({
   }
 
   async function handleSessionStatus(req, res) {
-    const sessionId = getSessionId(req);
+    const sessionId = getSessionId(req, sessionCookieName);
     const session = getSession(sessionId, config);
     if (!session) {
       sendJson(res, 401, { error: { code: "unauthorized", message: "Not authenticated." } });
@@ -203,7 +206,7 @@ function createAdminRouter({
   }
 
   async function handleChangePassword(req, res) {
-    const sessionId = getSessionId(req);
+    const sessionId = getSessionId(req, sessionCookieName);
     const session = getSession(sessionId, config);
     if (!session) {
       sendJson(res, 401, { error: { code: "unauthorized", message: "Not authenticated." } });
@@ -251,7 +254,7 @@ function createAdminRouter({
   }
 
   function requireSession(req, res) {
-    const sessionId = getSessionId(req);
+    const sessionId = getSessionId(req, sessionCookieName);
     const session = getSession(sessionId, config);
     if (!session) {
       sendJson(res, 401, { error: { code: "unauthorized", message: "Not authenticated." } });

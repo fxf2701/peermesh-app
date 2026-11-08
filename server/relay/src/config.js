@@ -1,3 +1,4 @@
+const { resolveAdminSessionCookieName } = require("./admin_cookie_name");
 // Config loader skeleton.
 
 function readNumber(value, fallback) {
@@ -270,7 +271,8 @@ function loadConfig() {
       process.env.REQUEST_SIGNATURE_REPLAY_MAX_ENTRIES,
       10000
     ),
-    adminAuthFile: process.env.ADMIN_AUTH_FILE || "./config/admin_auth.json",
+    adminAuthFile: process.env.ADMIN_AUTH_FILE || "/app/admin-secrets/admin_auth.json",
+    adminSessionCookieName: resolveAdminSessionCookieName(process.env.ADMIN_SESSION_COOKIE_NAME),
     adminSessionTtlSeconds: readNumber(process.env.ADMIN_SESSION_TTL_SECONDS, 8 * 60 * 60),
     fetchRateLimitPerIp: readNumber(process.env.FETCH_RATE_LIMIT_PER_IP, 120),
     fetchRateLimitPerGid: readNumber(process.env.FETCH_RATE_LIMIT_PER_GID, 300),

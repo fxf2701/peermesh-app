@@ -63,23 +63,23 @@ Notes:
 
 ### Initialize `ADMIN_AUTH_FILE`
 
-If this is the first production start and `server/relay/config/admin_auth.json` does not exist yet, create it on the VPS before opening the Relay Admin UI.
+If this is the first production start and `server/relay/secrets/relay/admin_auth.json` does not exist yet, create it on the VPS before opening the Relay Admin UI.
 
 Default path:
 
-* `ADMIN_AUTH_FILE=./config/admin_auth.json`
+* `ADMIN_AUTH_FILE=/app/admin-secrets/admin_auth.json`
 
 Recommended initialization:
 
 ```bash
 cd /path/to/repo
-node server/relay/scripts/bootstrap-dev-admin.js --file server/relay/config/admin_auth.json
+node server/relay/scripts/bootstrap-dev-admin.js --file server/relay/secrets/relay/admin_auth.json
 ```
 
 What this does:
 
 * creates a new Admin credential with username `admin`, without replacing an existing file
-* prompts for and confirms a password of at least 12 characters without command-line exposure
+* prompts for and confirms a password of at least 8 characters without command-line exposure
 * requires Node.js on the operator host and access to the repository scripts
 
 Expected file shape:
@@ -93,10 +93,10 @@ Expected file shape:
 
 Operational notes:
 
-* treat `server/relay/config/admin_auth.json` as operator-managed state on the VPS
+* treat `server/relay/secrets/relay/admin_auth.json` as operator-managed state on the VPS
 * do not commit it to git
 * do not rely on deployment sync to create it automatically
-* current `deploy.sh` intentionally avoids overwriting `config/admin_auth.json`
+* current `deploy.sh` excludes `secrets/` and legacy Admin credentials from synchronization and deletion
 
 ## 2) Login / Logout
 
@@ -264,9 +264,49 @@ Node.js. The script prompts for the current password and the new password twice:
 
 ```bash
 cd /path/to/repo
-node server/relay/scripts/set-admin-password.js --file server/relay/config/admin_auth.json
+node server/relay/scripts/set-admin-password.js --file server/relay/secrets/relay/admin_auth.json
 ```
 
-This command does not recover a forgotten password. Lost-password recovery
-requires a separate authorized operator procedure. Existing Relay Admin sessions
+This command requires the current password. Existing Relay Admin sessions
 are rejected after the credential hash changes.
+
+## 14) Forgotten Password Recovery (Offline)
+
+This procedure is for an authorized operator who cannot provide the
+current Admin password. It requires host filesystem access and is not
+available through the Admin UI or an HTTP API.
+
+From the repository root:
+
+    # Relay 1
+    node server/relay/scripts/recover-admin-password.js --file server/relay/secrets/relay/admin_auth.json
+
+    # Relay 2 (development)
+    node server/relay/scripts/recover-admin-password.js --file server/relay/secrets/relay-2/admin_auth.json
+
+For production, replace `--file` with the actual server-local credential
+path. Verify the intended Relay instance before proceeding.
+
+The script displays the service, absolute credential path, and username.
+Type `RECOVER`, then enter and confirm a new password of at least
+8 characters. The previous password is not required.
+
+Security requirements:
+
+- Run only as an authorized operator with appropriate host permissions.
+- Never place passwords in command arguments, logs, or shell history.
+- Recovery requires an existing, supported credential file.
+- The replacement file has permission `0600`.
+- Recovering one Relay must not change another Relay's credential.
+- Existing Relay sessions are rejected when checked against the new hash.
+- Verify the new login and rejection of the previous session.
+
+Registry uses a separate recovery script:
+
+    node server/registry/scripts/recover-admin-password.js --file server/registry/config/admin_credentials.dev.json
+
+Use the actual Registry credential path outside development. Restart
+only the affected Registry instance afterward to load the new password
+and invalidate its in-memory sessions.
+
+Use authenticated password change (Section 13) for routine rotation.

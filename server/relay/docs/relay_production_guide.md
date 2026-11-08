@@ -83,16 +83,20 @@ Notes:
 - Use strong secrets and store them in a secret manager if possible.
 - The baseline production profile is an independent relay.
 - Enable registry knobs only if you intentionally join a registry-managed deployment.
-- Before first Admin UI login, initialize `ADMIN_AUTH_FILE` on the VPS:
+- Before first Admin UI login, initialize the instance-specific Relay Admin credential on the VPS using Node.js on the host:
 
 ```bash
-cd server/relay
-cp config/admin_auth.example.json config/admin_auth.json
-./scripts/reset-admin-password.sh 'change-this-admin-password'
+cd /path/to/repo
+node server/relay/scripts/bootstrap-dev-admin.js --file server/relay/secrets/relay/admin_auth.json
 ```
 
-- The reset script prefers local `node`, but will fall back to `docker compose run` if the host is Docker-only.
-- `config/admin_auth.json` is operator-managed state and should remain on the VPS across deploys.
+- The bootstrap CLI prompts interactively for a password of at least 8 characters and refuses to overwrite an existing credential.
+- Each additional Relay must have its own credential directory. For example, Relay 2 uses `server/relay/secrets/relay-2/admin_auth.json`.
+- Docker mounts the selected instance directory at `/app/admin-secrets:rw`, while `/app/config` remains read-only.
+- `ADMIN_AUTH_FILE=/app/admin-secrets/admin_auth.json` is the container credential path.
+- `server/relay/secrets/` is operator-managed persistent state and must remain on the VPS across deployments.
+- Never supply Admin passwords as command-line arguments.
+- Deployment synchronization excludes `secrets/` and legacy Admin credential files, including when rsync uses `--delete`.
 - If you enable federation, configure `FEDERATION_PEERS` + `FEDERATION_SYNC_GIDS`.
 - For federation traffic, require TLS end-to-end; use mTLS for peer-to-peer
   authentication when available.

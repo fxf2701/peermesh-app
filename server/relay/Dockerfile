@@ -10,7 +10,7 @@ RUN apk add --no-cache postgresql-client jq
 COPY src ./src
 COPY scripts ./scripts
 COPY migrations ./migrations
-COPY config ./config
+RUN mkdir -p /app/config
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 
 ENV PORT=8080

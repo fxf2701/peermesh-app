@@ -545,7 +545,7 @@ private values from `server/.env.dev`.
 node server/registry/scripts/bootstrap-dev-admin.js
 ```
 
-Enter and confirm a password of at least 12 characters. The interactive
+Enter and confirm a password of at least 8 characters. The interactive
 script writes `server/registry/config/admin_credentials.dev.json`, which the
 dev Registry reads through its read-only config mount. The script refuses to
 overwrite an existing credential file. Keep that file private and untracked.
@@ -557,18 +557,18 @@ credential-rotation procedure.
 ### 3a. Bootstrap Relay Admin credentials (independent per Relay)
 
 The two development Relays use separate files. Relay 1 keeps the existing
-`server/relay/config/admin_auth.json`; Relay 2 uses
-`server/relay/config/admin_auth_2.json`. Existing Relay 1 credentials are **not**
+`server/relay/secrets/relay/admin_auth.json`; Relay 2 uses
+`server/relay/secrets/relay-2/admin_auth.json`. Existing Relay 1 credentials are **not**
 overwritten or copied to Relay 2. Create each missing credential interactively
 before starting the multi-relay stack:
 
 ```bash
 node server/relay/scripts/bootstrap-dev-admin.js
-node server/relay/scripts/bootstrap-dev-admin.js --file server/relay/config/admin_auth_2.json
+node server/relay/scripts/bootstrap-dev-admin.js --file server/relay/secrets/relay-2/admin_auth.json
 ```
 
 Bootstrap refuses to overwrite existing credentials. Each password must have at
-least 12 characters. Do not commit either credential file.
+least 8 characters. Do not commit either credential file.
 
 ### 3b. Change Admin passwords
 
@@ -577,7 +577,7 @@ They require a terminal and never accept password arguments:
 
 ```bash
 node server/relay/scripts/set-admin-password.js
-node server/relay/scripts/set-admin-password.js --file server/relay/config/admin_auth_2.json
+node server/relay/scripts/set-admin-password.js --file server/relay/secrets/relay-2/admin_auth.json
 node server/registry/scripts/reset-admin-password.js
 ```
 
@@ -589,6 +589,42 @@ separate operator-controlled recovery procedure.
 
 **Production:** Use `--file` with the correct server-local credential path and
 follow the operator guide. Never copy development credentials to Production.
+
+### 3c. Recover forgotten Admin passwords (offline)
+
+Forgotten-password recovery is an **operator-controlled, offline procedure**.
+It does not require the current password, but requires authorized access
+to the host and the correct existing credential file.
+
+From the repository root:
+
+    # Relay 1
+    node server/relay/scripts/recover-admin-password.js --file server/relay/secrets/relay/admin_auth.json
+
+    # Relay 2 (development)
+    node server/relay/scripts/recover-admin-password.js --file server/relay/secrets/relay-2/admin_auth.json
+
+    # Registry (development)
+    node server/registry/scripts/recover-admin-password.js --file server/registry/config/admin_credentials.dev.json
+
+Each script displays the target service, credential path, and username.
+Verify the target, type `RECOVER`, then enter and confirm a new password
+of at least 8 characters.
+
+Recovery requires an existing credential file. It does not create a
+missing account or change the username. Passwords are never accepted
+through command-line arguments.
+
+Relay 1 and Relay 2 use independent credentials. Existing Relay sessions
+are rejected when checked against the updated credential hash, provided
+the running service reads the recovered file.
+
+**Registry requires a restart** after recovery to load the new credential
+and invalidate existing sessions.
+
+For production, use the actual server-local credential path and verify
+the configured volume mount. Never copy development credentials into
+production. Protect host access and credential backups.
 
 ### 4. Validate and start the stack
 

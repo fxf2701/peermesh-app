@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 "use strict";
+const { assertAdminPassword } = require("../../admin-password-policy");
 
 const fs = require("fs");
 const path = require("path");
@@ -72,9 +73,7 @@ async function main() {
 
   const password = await promptPassword("Admin password: ");
 
-  if (password.length < 12) {
-    throw new Error("password must contain at least 12 characters");
-  }
+  assertAdminPassword(password);
 
   const confirm = await promptPassword("Confirm password: ");
 

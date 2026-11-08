@@ -4,7 +4,7 @@ const path = require("path");
 const { hashPassword } = require("../src/admin_auth");
 const { secret, newPassword, readCredential, writeCredential, parseFileArg } = require("../../admin-credential-tools");
 async function main() {
-  const file = parseFileArg(process.argv.slice(2), path.resolve(__dirname, "../config/admin_auth.json"));
+  const file = parseFileArg(process.argv.slice(2), path.resolve(__dirname, "../secrets/relay/admin_auth.json"));
   const previous = readCredential(file);
   const oldPassword = await secret("Current admin password: ");
   const { verifyPassword } = require("../src/admin_auth");

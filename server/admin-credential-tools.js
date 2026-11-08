@@ -4,6 +4,7 @@ const path = require("path");
 const crypto = require("crypto");
 const readline = require("readline");
 const { Writable } = require("stream");
+const { assertAdminPassword } = require("./admin-password-policy");
 
 async function secret(label) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("interactive terminal required");
@@ -26,7 +27,7 @@ async function secret(label) {
 }
 async function newPassword() {
   const password = await secret("New admin password: ");
-  if (password.length < 12) throw new Error("password must contain at least 12 characters");
+  assertAdminPassword(password);
   if (password !== await secret("Confirm new password: ")) throw new Error("password confirmation mismatch");
   return password;
 }
@@ -43,16 +44,45 @@ function writeCredential(file, payload, { createOnly }) {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (createOnly && fs.existsSync(file)) throw new Error("credential already exists: " + file);
-  if (!createOnly) readCredential(file);
+  let originalStat = null;
+  if (!createOnly) {
+    readCredential(file);
+    originalStat = fs.lstatSync(file);
+    if (!originalStat.isFile() || originalStat.nlink !== 1) {
+      throw new Error("unsafe credential file");
+    }
+  }
   const tmp = path.join(dir, `.${path.basename(file)}.${crypto.randomBytes(16).toString("hex")}.tmp`);
   let fd;
   try {
     fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW || 0), 0o600);
     fs.writeFileSync(fd, JSON.stringify(payload, null, 2) + "\n");
+    if (originalStat) {
+      const temporaryStat = fs.fstatSync(fd);
+      if (
+        temporaryStat.uid !== originalStat.uid ||
+        temporaryStat.gid !== originalStat.gid
+      ) {
+        fs.fchownSync(fd, originalStat.uid, originalStat.gid);
+      }
+      fs.fchmodSync(fd, 0o600);
+    }
     fs.fsyncSync(fd);
     fs.closeSync(fd); fd = undefined;
     if (createOnly) fs.linkSync(tmp, file);
-    else { readCredential(file); fs.renameSync(tmp, file); }
+    else {
+      readCredential(file);
+      const currentStat = fs.lstatSync(file);
+      if (
+        !currentStat.isFile() ||
+        currentStat.nlink !== 1 ||
+        currentStat.dev !== originalStat.dev ||
+        currentStat.ino !== originalStat.ino
+      ) {
+        throw new Error("credential changed during update");
+      }
+      fs.renameSync(tmp, file);
+    }
     const dirfd = fs.openSync(dir, fs.constants.O_RDONLY);
     try { fs.fsyncSync(dirfd); } finally { fs.closeSync(dirfd); }
   } finally {

@@ -211,6 +211,8 @@ set -- rsync -az --human-readable --itemize-changes \
   --exclude '.env' \
   --exclude '.env.*' \
   --exclude 'config/admin_auth.json' \
+  --exclude 'config/admin_auth*.json*' \
+  --exclude '/secrets/' \
   --exclude 'data/' \
   --exclude 'data_2/' \
   --exclude 'backups/' \

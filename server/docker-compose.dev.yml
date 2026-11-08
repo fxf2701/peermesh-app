@@ -71,14 +71,16 @@ services:
       AUDIT_LOG_ENABLED: 1
       AUDIT_LOG_PATH: /app/data/audit.log
       AUDIT_LOG_SECRET: dev-audit-secret
-      ADMIN_AUTH_FILE: /app/config/admin_auth.json
+      ADMIN_AUTH_FILE: /app/admin-secrets/admin_auth.json
+      ADMIN_SESSION_COOKIE_NAME: relay_1_admin_session
     ports:
       - "${RELAY_1_BIND_IP:-127.0.0.1}:${RELAY_1_HOST_PORT:-8091}:8080"
     volumes:
       - ./relay/migrations:/app/migrations
       - ./relay/scripts:/app/scripts
       - ./relay/src:/app/src
-      - ./relay/config:/app/config
+      - ./relay/config:/app/config:ro
+      - ./relay/secrets/relay:/app/admin-secrets:rw
       - ./relay/data:/app/data
       - ./relay/backups:/var/backups/relay
     depends_on:
@@ -136,14 +138,16 @@ services:
       AUDIT_LOG_ENABLED: 1
       AUDIT_LOG_PATH: /app/data/audit.log
       AUDIT_LOG_SECRET: dev-audit-secret-2
-      ADMIN_AUTH_FILE: /app/config/admin_auth_2.json
+      ADMIN_AUTH_FILE: /app/admin-secrets/admin_auth.json
+      ADMIN_SESSION_COOKIE_NAME: relay_2_admin_session
     ports:
       - "${RELAY_2_BIND_IP:-127.0.0.1}:${RELAY_2_HOST_PORT:-8092}:8080"
     volumes:
       - ./relay/migrations:/app/migrations
       - ./relay/scripts:/app/scripts
       - ./relay/src:/app/src
-      - ./relay/config:/app/config
+      - ./relay/config:/app/config:ro
+      - ./relay/secrets/relay-2:/app/admin-secrets:rw
       - ./relay/data_2:/app/data
       - ./relay/backups_2:/var/backups/relay
     depends_on:

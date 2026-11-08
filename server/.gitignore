@@ -41,3 +41,6 @@ config/admin_auth.json
 # Relay admin credentials and backups
 /relay/config/admin_auth*.json
 /relay/config/admin_auth*.json.*
+
+# Relay runtime credentials (all instances)
+/relay/secrets/
