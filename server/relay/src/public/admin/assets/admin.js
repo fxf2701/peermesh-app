@@ -407,15 +407,38 @@ async function login(ev) {
   window.location.href = "/admin/dashboard";
 }
 
+let logoutPending = false;
+
 async function logout() {
-  const res = await fetch("/admin/api/auth/logout", { method: "POST" });
-  if (!res.ok) {
-    setStatus(sessionStatus, "Logout failed.", true);
-    return;
+  if (logoutPending) return;
+
+  logoutPending = true;
+  for (const button of [logoutBtn, accountLogout]) {
+    if (button) button.disabled = true;
   }
-  setStatus(sessionStatus, "Logged out.", false);
-  if (sessionCard) sessionCard.classList.add("hidden");
-  window.location.href = "/admin/login";
+
+  try {
+    const res = await fetch("/admin/api/auth/logout", { method: "POST" });
+
+    if (!res.ok) {
+      if (accountStatus || sessionStatus) {
+        setStatus(accountStatus || sessionStatus, "Logout failed.", true);
+      }
+      return;
+    }
+
+    // Navigation must not depend on page-specific status elements.
+    window.location.replace("/admin/login");
+  } catch (_) {
+    if (accountStatus || sessionStatus) {
+      setStatus(accountStatus || sessionStatus, "Network error. Logout failed.", true);
+    }
+  } finally {
+    logoutPending = false;
+    for (const button of [logoutBtn, accountLogout]) {
+      if (button) button.disabled = false;
+    }
+  }
 }
 
 async function checkSession() {
