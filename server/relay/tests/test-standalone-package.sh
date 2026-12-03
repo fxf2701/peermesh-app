@@ -66,6 +66,8 @@ cmp "$TMP/server/admin-credential-tools.js" "$OUT/shared/admin-credential-tools.
 cmp "$TMP/server/admin-password-policy.js" "$OUT/shared/admin-password-policy.js"
 grep -Fxq 'COPY shared ./shared' "$OUT/Dockerfile" || fail 'Missing shared Docker COPY'
 if grep -Fxq 'COPY shared ./shared' "$FIXTURE/Dockerfile"; then fail 'Source Dockerfile changed'; fi
+grep -Fxq 'USER 20002:20002' "$OUT/Dockerfile" || fail 'Missing production UID/GID'
+if grep -Eq '^USER[[:space:]]' "$FIXTURE/Dockerfile"; then fail 'Development runtime identity changed'; fi
 for file in start.sh stop.sh docker-entrypoint.sh; do
   [ -x "$OUT/$file" ] || fail "Lost executable permission: $file"
 done

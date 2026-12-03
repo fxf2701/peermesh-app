@@ -10,8 +10,6 @@ services:
       - ./config/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
       - ./migrations/001_initial.up.sql:/docker-entrypoint-initdb.d/001_initial.up.sql:ro
       - pg_data:/var/lib/postgresql/data
-    ports:
-      - "${POSTGRES_BIND_IP:-127.0.0.1}:5432:5432"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d relay"]
@@ -27,8 +25,13 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: peermesh-relay
+    user: "20002:20002"
     env_file:
       - ./.env
+    environment:
+      PORT: "8080"
+      NODE_ENV: production
+      HOME: /home/relay
     volumes:
       - ./config:/app/config:ro
       - ./secrets/relay:/app/admin-secrets:rw
@@ -39,10 +42,10 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "${RELAY_BIND_IP:-127.0.0.1}:${PORT:-8080}:8080"
+      - "${RELAY_BIND_IP:-127.0.0.1}:${RELAY_HOST_PORT:-${PORT:-8080}}:8080"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 && wget -qO- http://127.0.0.1:8080/readyz >/dev/null 2>&1"]
       interval: 30s
       timeout: 5s
       retries: 5

@@ -64,6 +64,12 @@ if grep -Eq '^COPY[[:space:]]+shared([/[:space:]]|$)' "$STAGE/Dockerfile"; then
 fi
 sed -i '/^COPY scripts \.\/scripts$/a COPY shared ./shared' "$STAGE/Dockerfile"
 grep -Fxq 'COPY shared ./shared' "$STAGE/Dockerfile" || fail 'Shared Docker COPY missing'
+# Production image only: the development Dockerfile and its two Relay
+# instances retain their existing identity and filesystem behavior.
+[ "$(grep -Fxc 'ENTRYPOINT ["./docker-entrypoint.sh"]' "$STAGE/Dockerfile")" = 1 ] || fail 'Unexpected Dockerfile entrypoint'
+if grep -Eq '^USER[[:space:]]' "$STAGE/Dockerfile"; then fail 'Unexpected Dockerfile USER'; fi
+sed -i '/^ENTRYPOINT /i RUN addgroup -g 20002 relay \&\& adduser -D -u 20002 -G relay relay\nENV HOME=/home/relay\nUSER 20002:20002' "$STAGE/Dockerfile"
+grep -Fxq 'USER 20002:20002' "$STAGE/Dockerfile" || fail 'Production runtime USER missing'
 
 # The package is not an installation yet. The installation marker, runtime
 # configuration, and credentials must be created by setup (RI-02).

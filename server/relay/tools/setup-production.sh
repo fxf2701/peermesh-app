@@ -3,7 +3,7 @@ set -eu
 umask 077
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)"
 fail() { echo "[SETUP FAIL] $*" >&2; exit 1; }
-usage() { echo 'Usage: sudo ./tools/setup-production.sh --prepare-only [--operator USER]'; echo 'RI-02: provisions a standalone installation; does not start containers.'; }
+usage() { echo 'Usage: sudo ./tools/setup-production.sh [--prepare-only] [--operator USER]'; echo 'Default: provision, build, start and wait for health. --prepare-only skips startup.'; }
 OPERATOR="${SUDO_USER:-}"
 PREPARE=0
 while [ "$#" -gt 0 ]; do
@@ -15,7 +15,6 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
-[ "$PREPARE" = 1 ] || { usage; exit 1; }
 [ "$(id -u)" = 0 ] || fail 'Run as root'
 [ -n "$OPERATOR" ] || fail 'Specify --operator USER'
 OP_UID="$(id -u "$OPERATOR")"; OP_GID="$(id -g "$OPERATOR")"
@@ -55,4 +54,10 @@ printf 'peermesh-relay-v1 %s:%s ready\n' "$OP_UID" "$OP_GID" > "$MARKER_TEMP"
 chown "$OP_UID:$OP_GID" "$MARKER_TEMP"; chmod 600 "$MARKER_TEMP"
 mv -f -- "$MARKER_TEMP" "$ROOT/.peermesh-relay-root"
 trap - EXIT
-echo '[SETUP PASS] Provisioning complete (RI-02; containers not started)'
+if [ "$PREPARE" = 1 ]; then
+  echo '[SETUP PASS] Provisioning complete (containers not started)'
+  exit 0
+fi
+# Use the operator identity for Compose, not the root deployment identity.
+runuser -u "$OPERATOR" -- "$ROOT/start.sh" --build --wait
+echo '[SETUP PASS] Relay and PostgreSQL healthy'

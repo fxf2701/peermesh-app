@@ -77,6 +77,7 @@ scripts/backup-postgres.sh
 scripts/bootstrap-dev-admin.js
 scripts/build.sh
 scripts/check-admin-credentials.js
+scripts/check-production-config.js
 scripts/create-migration.js
 scripts/create-partition.sh
 scripts/create-restore-db-docker.sh

@@ -1,91 +1,34 @@
 #!/bin/sh
 set -eu
-
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
-RELAY_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
-
-SECRETS_DIR="$RELAY_DIR/secrets/relay"
-AUTH_FILE="$SECRETS_DIR/admin_auth.json"
-VALIDATOR="$SCRIPT_DIR/check-admin-credentials.js"
-ENV_FILE="$RELAY_DIR/.env"
-EXPECTED_AUTH_FILE="/app/admin-secrets/admin_auth.json"
-
-fail() {
-  printf '[RELAY PREFLIGHT] FAIL: %s\n' "$1" >&2
-  printf '[RELAY PREFLIGHT] Relay was not started.\n' >&2
-  exit 1
-}
-
-if [ ! -f "$ENV_FILE" ]; then
-  fail "Missing .env. Owner must configure Relay before startup."
-fi
-
-configured_auth_file="$(
-  sed -n 's/^[[:space:]]*ADMIN_AUTH_FILE[[:space:]]*=[[:space:]]*//p' "$ENV_FILE" |
-    tail -n 1 |
-    tr -d '\r'
-)"
-
-case "$configured_auth_file" in
-  "$EXPECTED_AUTH_FILE")
-    echo "[RELAY PREFLIGHT] Admin credentials path: PASS"
-    ;;
-  *)
-    fail "ADMIN_AUTH_FILE must be $EXPECTED_AUTH_FILE"
-    ;;
-esac
-
-if [ -L "$SECRETS_DIR" ] || [ ! -d "$SECRETS_DIR" ]; then
-  cat >&2 <<EOF
-[RELAY PREFLIGHT] Admin secrets directory is missing or unsafe.
-
-Expected:
-  $SECRETS_DIR
-
-Owner action:
-  1. Create the directory with restricted permissions.
-  2. Initialize or migrate Admin credentials.
-  3. Run ./start.sh again.
-
-Do not overwrite existing Production credentials.
-EOF
-  exit 1
-fi
-
-if [ -L "$AUTH_FILE" ] || [ ! -f "$AUTH_FILE" ]; then
-  cat >&2 <<EOF
-[RELAY PREFLIGHT] Admin credentials file is missing or unsafe.
-
-Expected:
-  $AUTH_FILE
-
-For a new installation, run the interactive bootstrap CLI.
-For an existing installation, migrate the current credentials
-after making a backup.
-
-Do not create a second Admin account unintentionally.
-EOF
-  exit 1
-fi
-
-[ -r "$AUTH_FILE" ] || fail "Credentials file is not readable."
-[ -w "$SECRETS_DIR" ] || fail "Secrets directory is not writable."
-
-command -v docker >/dev/null 2>&1 ||
-  fail "Docker is not installed."
-
-docker info >/dev/null 2>&1 ||
-  fail "Docker daemon is unavailable."
-
-docker run --rm \
-  --pull=never \
-  --network none \
-  --read-only \
-  --mount "type=bind,src=$SECRETS_DIR,dst=/credentials,readonly" \
-  --mount "type=bind,src=$VALIDATOR,dst=/validator.js,readonly" \
-  --entrypoint node \
-  node:20-alpine \
-  /validator.js /credentials/admin_auth.json ||
-  fail "Credentials validation failed."
-
-echo "[RELAY PREFLIGHT] PASS"
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)"
+fail() { printf '[RELAY PREFLIGHT] FAIL: %s\n' "$*" >&2; exit 1; }
+cd "$ROOT"
+[ -f .env ] && [ ! -L .env ] || fail 'Missing or unsafe .env; run production setup'
+[ -f .peermesh-relay-root ] && [ ! -L .peermesh-relay-root ] || fail 'Missing installation marker; run production setup'
+owner="$(stat -c '%u:%g' .peermesh-relay-root)"
+[ "$(cat .peermesh-relay-root)" = "peermesh-relay-v1 $owner ready" ] || fail 'Installation has not completed provisioning'
+[ "$(stat -c '%u:%g:%a' .env)" = "$owner:600" ] && [ "$(stat -c '%a' .peermesh-relay-root)" = 600 ] || fail 'Unexpected configuration/marker metadata'
+[ -f shared/admin-credential-tools.js ] || fail 'Use standalone Relay package'
+command -v docker >/dev/null 2>&1 || fail 'Docker is not installed'
+docker info >/dev/null 2>&1 || fail 'Docker daemon unavailable'
+# Operator cannot read the runtime-owned credential on the host; validate in
+# Docker under the exact runtime UID/GID instead of testing host readability.
+"$ROOT/tools/production-node.sh" preflight
+for dir in data backups logs secrets/relay; do
+  [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(realpath -- "$dir")" = "$ROOT/$dir" ] || fail "Missing or unsafe runtime directory: $dir"
+done
+docker run --rm --pull=never --network none --read-only --user 20002:20002 \
+  --mount "type=bind,source=$ROOT/data,target=/runtime/data" \
+  --mount "type=bind,source=$ROOT/backups,target=/runtime/backups" \
+  --mount "type=bind,source=$ROOT/logs,target=/runtime/logs" \
+  --mount "type=bind,source=$ROOT/secrets/relay,target=/runtime/credentials" \
+  --entrypoint node node:20-alpine -e 'const fs=require("node:fs"); for(const n of ["data","backups","logs","credentials"]){const p="/runtime/"+n,s=fs.lstatSync(p); if(!s.isDirectory()||s.uid!==20002||s.gid!==20002||(s.mode&4095)!==448)process.exit(1); fs.accessSync(p,fs.constants.R_OK|fs.constants.W_OK|fs.constants.X_OK);}' || fail 'Runtime directory access/metadata invalid'
+echo '[RELAY PREFLIGHT] Runtime directory access: PASS'
+# Validate Compose's actual interpolation, including shell overrides, without
+# printing secrets. Do not pipe directly: a failing Compose command must fail.
+CONFIG="$(docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" --env-file "$ROOT/.env" config --format json 2>/dev/null)" || fail 'Compose configuration invalid'
+printf '%s' "$CONFIG" | docker run --rm -i --pull=never --network none --read-only --user 20002:20002 \
+  --mount "type=bind,source=$ROOT/scripts/check-production-config.js,target=/validator.js,readonly" \
+  --entrypoint node node:20-alpine /validator.js || fail 'Effective production configuration invalid'
+unset CONFIG
+echo '[RELAY PREFLIGHT] PASS'
