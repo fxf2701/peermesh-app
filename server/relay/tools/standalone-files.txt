@@ -74,7 +74,9 @@ scripts/backup-alert.sh
 scripts/backup-healthcheck.sh
 scripts/backup-postgres-docker.sh
 scripts/backup-postgres.sh
+scripts/backup-production-container.sh
 scripts/bootstrap-dev-admin.js
+scripts/bootstrap-production-admin.js
 scripts/build.sh
 scripts/check-admin-credentials.js
 scripts/check-production-config.js
@@ -82,12 +84,14 @@ scripts/create-migration.js
 scripts/create-partition.sh
 scripts/create-restore-db-docker.sh
 scripts/export-events.js
+scripts/generate-production-secrets.js
 scripts/migrate.js
 scripts/migrate.sh
 scripts/production-preflight.sh
 scripts/recover-admin-password.js
 scripts/reset-admin-password.sh
 scripts/restore-drill-docker.sh
+scripts/restore-drill-production-container.sh
 scripts/restore-validate-postgres-docker-workflow.sh
 scripts/restore-validate-postgres-docker.sh
 scripts/restore-validate-postgres.sh
@@ -142,9 +146,10 @@ src/utils.js
 src/validation.js
 start.sh
 stop.sh
-scripts/bootstrap-production-admin.js
-scripts/generate-production-secrets.js
+tools/backup-production.sh
 tools/production-node.sh
 tools/provision-production.sh
 tools/setup-production.sh
 tools/standalone-files.txt
+tools/sync-release.sh
+tools/update-production.sh

@@ -1,56 +1,12 @@
 #!/bin/sh
 set -eu
-
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
-PROFILES_LIST=""
-VOLUMES_FLAG=""
-
-print_usage() {
-  cat >&2 <<'USAGE'
-Usage: server/relay/stop.sh [--profiles profile1,profile2] [--volumes]
-
-Stops the standalone Relay production stack defined in:
-  - server/relay/docker-compose.yml
-USAGE
-}
-
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --profiles)
-      shift
-      if [ -z "${1:-}" ]; then
-        echo "--profiles requires a comma-separated list" >&2
-        exit 1
-      fi
-      PROFILES_LIST="$1"
-      ;;
-    --volumes|-v)
-      VOLUMES_FLAG="--volumes"
-      ;;
-    --help|-h)
-      print_usage
-      exit 0
-      ;;
-    *)
-      echo "Unknown option: $1" >&2
-      print_usage >&2
-      exit 1
-      ;;
-  esac
-  shift
-done
-
-PROFILE_ARGS=""
-if [ -n "$PROFILES_LIST" ]; then
-  OLD_IFS="$IFS"
-  IFS=","
-  for profile in $PROFILES_LIST; do
-    profile_trimmed="$(echo "$profile" | xargs)"
-    if [ -n "$profile_trimmed" ]; then
-      PROFILE_ARGS="$PROFILE_ARGS --profile $profile_trimmed"
-    fi
-  done
-  IFS="$OLD_IFS"
-fi
-
-docker compose -f "$SCRIPT_DIR/docker-compose.yml" $PROFILE_ARGS down $VOLUMES_FLAG
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
+case "$#:${1:-}" in
+  0:) ;;
+  1:--help|1:-h) echo 'Usage: ./stop.sh (stops all production profiles; preserves volumes)'; exit 0;;
+  2:--profiles) case "$2" in backup|metrics|backup,metrics|metrics,backup) ;; *) echo 'Invalid profile list' >&2; exit 1;; esac;;
+  *) echo 'Unsupported option; production stop never removes database volumes' >&2; exit 1;;
+esac
+[ -f "$ROOT/.env" ] && [ -f "$ROOT/.peermesh-relay-root" ] || { echo 'Use an initialized standalone Relay installation' >&2; exit 1; }
+# Always stop optional services too; do not remove volumes or unrelated containers.
+exec docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" --env-file "$ROOT/.env" --profile backup --profile metrics down
