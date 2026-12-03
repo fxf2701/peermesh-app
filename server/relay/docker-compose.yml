@@ -30,7 +30,8 @@ services:
     env_file:
       - ./.env
     volumes:
-      - ./config:/app/config
+      - ./config:/app/config:ro
+      - ./secrets/relay:/app/admin-secrets:rw
       - ./data:/app/data
       - ./backups:/var/backups/relay
       - ./logs:/var/log/relay

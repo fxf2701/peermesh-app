@@ -65,7 +65,9 @@ function writeCredential(file, payload, { createOnly }) {
       ) {
         fs.fchownSync(fd, originalStat.uid, originalStat.gid);
       }
-      fs.fchmodSync(fd, 0o600);
+      // Finalized Registry credentials are read-only to their owner.
+      // Keep the existing 0600 behavior for other credential files.
+      fs.fchmodSync(fd, (originalStat.mode & 0o7777) === 0o400 ? 0o400 : 0o600);
     }
     fs.fsyncSync(fd);
     fs.closeSync(fd); fd = undefined;

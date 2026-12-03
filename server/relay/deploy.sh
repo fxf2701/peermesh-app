@@ -265,7 +265,7 @@ run_remote() {
 }
 
 if [ "$APPLY" -eq 1 ]; then
-  run_remote "$POST_SYNC_CMD"
+  run_remote "sh ./scripts/production-preflight.sh && $POST_SYNC_CMD"
 fi
 
 if [ "$HEALTH_CHECK" -eq 1 ]; then

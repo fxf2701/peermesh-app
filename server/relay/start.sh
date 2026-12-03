@@ -67,5 +67,14 @@ else
   echo "Warning: env file not found: $ENV_FILE" >&2
 fi
 
+PREFLIGHT="$SCRIPT_DIR/scripts/production-preflight.sh"
+
+if [ ! -f "$PREFLIGHT" ]; then
+  echo "[RELAY] Missing production preflight script." >&2
+  exit 1
+fi
+
+sh "$PREFLIGHT"
+
 # shellcheck disable=SC2086
 exec docker compose -f "$SCRIPT_DIR/docker-compose.yml" $ENV_FILE_ARG $PROFILE_ARGS up $BUILD_FLAG -d

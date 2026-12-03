@@ -31,4 +31,4 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-exec docker compose -f "$SCRIPT_DIR/docker-compose.yml" down $VOLUMES_FLAG
+exec docker compose --env-file "$SCRIPT_DIR/.env" -f "$SCRIPT_DIR/docker-compose.yml" down $VOLUMES_FLAG

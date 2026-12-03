@@ -6,19 +6,24 @@ If you are operating a live Registry service, start in this folder instead of th
 
 Read in this order:
 
-1. `registry_admin_operator_guide.md`
-2. `registry_admin_ui_guide.md`
-3. `registry_sqlite_backup_restore_runbook.md`
-4. `registry_federation_session_signing_key_rotation_runbook.md`
-5. `registry_compromised_relay_session_incident_runbook.md`
-6. `registry_policy_rollback_runbook.md`
+1. [Registry Installation & Operation Guide](registry_installation_operation_guide.md) — production installation, deployment, lifecycle and password management
+2. `registry_admin_operator_guide.md`
+3. `registry_admin_ui_guide.md`
+4. `registry_sqlite_backup_restore_runbook.md`
+5. `registry_federation_session_signing_key_rotation_runbook.md`
+6. `registry_compromised_relay_session_incident_runbook.md`
+7. `registry_policy_rollback_runbook.md`
 
-Production runtime files:
+Production deployment is initiated from Development using `server/registry/deploy.sh`. VPS installation path: `/home/peermesh/apps/peermesh/server/registry`. The VPS operator is `peermesh`; deployment uses root SSH. Node.js/npm are not required on the VPS host.
+
+Production runtime files (paths relative to the deployed PeerMesh application directory):
 
 * compose: `server/registry/docker-compose.yml`
 * env: `server/registry/.env`
 * start: `server/registry/start.sh`
 * stop: `server/registry/stop.sh`
+* password management: `server/registry/tools/production-node.sh` (`reset` / `recover`)
+* Admin credential: `/opt/peermesh/secrets/registry-admin-credentials.json`
 
 Use this folder for:
 

@@ -37,19 +37,25 @@ Developer/local simulation is intentionally documented separately and should use
 
 ## 1.1 Service Lifecycle
 
-Typical production lifecycle commands:
+For installation, updates, production filesystem requirements and operational acceptance, follow the [Registry Installation & Operation Guide](registry_installation_operation_guide.md) first.
+
+On the VPS, use the `peermesh` operator account:
 
 ```bash
-cd /path/to/repo
-server/registry/start.sh --build
-server/registry/stop.sh
+cd ~/apps/peermesh/server/registry
+./stop.sh
+./start.sh
 ```
+
+These commands illustrate a stop/start maintenance sequence; either script can be run independently. Check `docker ps --filter name=peermesh-registry` and `curl -fsS http://127.0.0.1:8090/healthz` after startup. `start.sh` does not wait for readiness.
+
+For a normal deployment or image rebuild, run `./server/registry/deploy.sh` from the Development repository. `start.sh --build` requires root and is not the ordinary operator command.
 
 Notes:
 
-* keep `server/registry/.env` on the VPS and treat it as operator-managed state
-* keep `server/registry/config/` and `server/registry/data/` persistent on the VPS
-* do not use the root `server/start.sh` launcher for production registry service management
+* preserve production `.env`, `config/`, `data/` and the external Admin credential file
+* do not use the root `server/start.sh` launcher for production Registry service management
+* Node.js/npm are not required on the VPS host
 
 ---
 
@@ -69,111 +75,35 @@ Review:
 
 ## 2.1 Admin Credentials
 
-Recommended configuration:
+The accepted production mode uses a file-backed scrypt credential:
 
-* `REGISTRY_ADMIN_USERNAME`
-* `REGISTRY_ADMIN_PASSWORD_HASH`
+* host: `/opt/peermesh/secrets/registry-admin-credentials.json`
+* container: `/run/peermesh-secrets/registry-admin-credentials.json`
+* owner: numeric UID/GID `20001:20001`, mode `0400`
+* exact read-only file bind mount (not a directory mount)
 
-Alternative file-backed configuration:
+Fresh deployment creates and finalizes the credential interactively. Normal updates preserve it. Keep the production `.env` file-backed settings consistent with `.env.example`; leave plaintext mode disabled and the inline password/hash fields empty. The default Admin session TTL is 28800 seconds (8 hours).
 
-* `REGISTRY_ADMIN_CREDENTIALS_FILE`
+### Credential Rotation and Recovery
 
-Credential file JSON format:
-
-```json
-{
-  "username": "admin",
-  "password_hash": "scrypt$16384$8$1$<salt_hex>$<derived_key_hex>"
-}
-```
-
-Plaintext password configuration should not be used in normal deployments.
-
-Compatibility escape hatch:
-
-* `REGISTRY_ADMIN_ALLOW_PLAINTEXT_PASSWORD=1`
-* `REGISTRY_ADMIN_PASSWORD`
-
-Generate a password hash with:
+On the VPS, in the standalone installation as `peermesh`:
 
 ```bash
-cd server/registry
-npm run admin:hash-password -- 'your-password'
+cd ~/apps/peermesh/server/registry
+./tools/production-node.sh reset
 ```
 
-### Recommended Env Example
-
-Baseline registry admin env variables:
-
-```dotenv
-REGISTRY_ADMIN_USERNAME=admin
-REGISTRY_ADMIN_PASSWORD_HASH=scrypt$16384$8$1$<salt_hex>$<derived_key_hex>
-REGISTRY_ADMIN_CREDENTIALS_FILE=
-REGISTRY_ADMIN_SESSION_TTL_SECONDS=28800
-REGISTRY_ADMIN_ALLOW_PLAINTEXT_PASSWORD=0
-REGISTRY_ADMIN_PASSWORD=
-```
-
-Notes:
-
-* `REGISTRY_ADMIN_SESSION_TTL_SECONDS=28800` means 8 hours.
-* Prefer either `REGISTRY_ADMIN_CREDENTIALS_FILE` or `REGISTRY_ADMIN_PASSWORD_HASH`.
-* Leave `REGISTRY_ADMIN_PASSWORD` empty unless you are intentionally using the dev/test plaintext compatibility mode.
-* If `REGISTRY_ADMIN_CREDENTIALS_FILE` is set, its contents override `REGISTRY_ADMIN_USERNAME` and `REGISTRY_ADMIN_PASSWORD_HASH`.
-
-### Credential Rotation
-
-Recommended approach:
-
-* use `REGISTRY_ADMIN_CREDENTIALS_FILE`
-* update the file atomically
-* restart the registry service
-
-Rotation steps for file-backed credentials:
-
-1. Generate a new password hash:
+Reset requires the current password, a new password and confirmation. If the current password is forgotten, use:
 
 ```bash
-cd server/registry
-npm run admin:hash-password -- 'new-strong-password'
+./tools/production-node.sh recover
 ```
 
-2. Update the credentials file:
+Recovery requires explicit `RECOVER` confirmation and a new password, but not the old password. Both commands use Docker utilities, atomically update the credential and automatically recreate Registry to load the new file. They require an existing valid credential; they do not reconstruct a missing credential file.
 
-```json
-{
-  "username": "admin",
-  "password_hash": "scrypt$16384$8$1$<salt_hex>$<derived_key_hex>"
-}
-```
+Verify health and new-password login after either operation. For a full rotation check, also verify the old password and old session are no longer accepted. If startup fails after the credential has been changed, resolve the startup error before retrying; do not assume the previous password is still stored.
 
-3. Keep the previous credentials file content in a secure temporary rollback location.
-4. Restart the registry service.
-5. Verify:
-   * login succeeds with the new password
-   * login fails with the old password
-   * admin pages still load normally
-6. Delete the temporary rollback copy after verification.
-
-Rotation steps for hash-in-env deployments:
-
-1. Generate a new password hash.
-2. Update `REGISTRY_ADMIN_PASSWORD_HASH`.
-3. Restart the registry service.
-4. Verify the new password works and the old password no longer works.
-
-Rollback:
-
-* restore the previous credentials file or previous password hash
-* restart the registry service
-* verify admin login is restored
-
-Operational notes:
-
-* existing admin sessions may remain valid until session TTL expiry or process restart
-* schedule rotation during a controlled maintenance window
-* avoid `REGISTRY_ADMIN_ALLOW_PLAINTEXT_PASSWORD=1` in normal operations
-* audit the rotation as an operator change event
+Do not use host `npm`, direct JS credential scripts, inline password arguments, manual hash replacement or plaintext mode in this production workflow. Refer to the [Installation & Operation Guide](registry_installation_operation_guide.md#6-admin-password-management) for the operational sequence and acceptance boundaries.
 
 ### Production Access Posture
 
@@ -218,7 +148,7 @@ Recommended reverse-proxy behavior:
 One practical production pattern is:
 
 * keep public Registry API on `https://registry.peermesh.app/*`
-* allow `https://registry.peermesh.app/admin*` only from Tailscale
+* allow canonical Admin paths (`/admin`, `/admin/*`) and legacy aliases (`/registry/admin`, `/registry/admin/*`) only from authorized Tailscale sources
 
 This keeps Registry discovery/API public while forcing Admin UI access through a private overlay network.
 
@@ -328,10 +258,12 @@ sudo chmod 755 /var/log/caddy
 
 #### 5. Example Caddyfile policy
 
+This is an illustrative configuration for a new setup, not a copy of the live VPS Caddyfile. The acceptance test verified public `/healthz`, blocked public `/admin` and authorized Tailscale Admin access. Legacy aliases are included because the current source normalizes them to canonical Admin routes; their live proxy behavior was not separately tested. Do not replace a working Caddyfile solely to match this example.
+
 Example policy:
 
 * `https://registry.peermesh.app/*` remains public for app/relay API traffic
-* `https://registry.peermesh.app/admin*` is allowed only from the operator's Tailscale IP
+* canonical and legacy Admin paths are allowed only from the operator's Tailscale IP
 
 ```caddy
 registry.peermesh.app {
@@ -346,7 +278,7 @@ registry.peermesh.app {
         -Server
     }
 
-    @admin path /admin /admin/*
+    @admin path /admin /admin/* /registry/admin /registry/admin/*
     @tailscale remote_ip 100.a.b.c/32
 
     handle @admin {
@@ -378,12 +310,11 @@ Notes:
 
 #### 6. Reload Caddy
 
-Validate and restart the host-level Caddy service:
+For an intentional new or changed Caddy configuration, validate and reload the host-level Caddy service. No reload is needed for an unchanged configuration:
 
 ```bash
 sudo caddy validate --config /etc/caddy/Caddyfile
-sudo systemctl restart caddy
-sudo systemctl enable --now caddy
+sudo systemctl reload caddy
 sudo systemctl status caddy --no-pager
 ```
 
@@ -439,8 +370,9 @@ curl -i --resolve registry.peermesh.app:443:100.x.y.z https://registry.peermesh.
 Expected result:
 
 * Registry API stays available publicly
-* Registry Admin is reachable only over Tailscale
+* Registry Admin is reachable only over the authorized Tailscale route
 * direct public internet access to `/admin` returns `403`
+* verify that canonical and legacy Admin API paths are also denied to public clients when accepting a new proxy policy
 
 Related runbooks:
 
@@ -734,7 +666,7 @@ Because these migrations are forward-moving schema changes, operators should ver
 Pre-deploy checks:
 
 * confirm a fresh backup of the registry SQLite DB exists
-* confirm the target release has passed:
+* confirm the target release has passed the following test on Development, not the VPS host:
   * `cd server/registry && npm run test:schema-migration`
 * confirm release notes mention any new registry tables or columns
 

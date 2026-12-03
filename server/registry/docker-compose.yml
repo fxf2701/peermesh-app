@@ -9,7 +9,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./config:/app/config
-      - /opt/peermesh/secrets:/run/peermesh-secrets:ro
+      - /opt/peermesh/secrets/registry-admin-credentials.json:/run/peermesh-secrets/registry-admin-credentials.json:ro
     ports:
       - "${REGISTRY_BIND_IP:-127.0.0.1}:${REGISTRY_HOST_PORT:-8090}:8080"
     restart: unless-stopped
