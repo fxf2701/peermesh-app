@@ -141,3 +141,9 @@ src/utils.js
 src/validation.js
 start.sh
 stop.sh
+scripts/bootstrap-production-admin.js
+scripts/generate-production-secrets.js
+tools/production-node.sh
+tools/provision-production.sh
+tools/setup-production.sh
+tools/standalone-files.txt
