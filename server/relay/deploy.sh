@@ -1,273 +1,117 @@
-#!/bin/sh
-set -eu
-
-SERVICE_NAME="relay"
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
-SERVER_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
-ENV_FILE="$SERVER_ROOT/.env.dev"
-
+#!/usr/bin/env bash
+# Developer-side deployment. Never synchronize directly onto a live Relay.
+set -euo pipefail
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
+HELPER="$ROOT/tools/remote-deployment.sh"
+ENV_FILE="$ROOT/../.env.dev"
+fail() { printf '[DEPLOY FAIL] %s\n' "$*" >&2; exit 1; }
 usage() {
-  cat <<EOF
-Usage:
-  $(basename "$0") [--dry-run] [--delete] [--apply] [--health-check] [--port PORT] [--remote PATH] user@host
-  $(basename "$0") [--dry-run] [--delete] [--apply] [--health-check] [--port PORT] user@host:/absolute/remote/path
-  $(basename "$0") --apply-only [--health-check] [--port PORT] [--remote PATH] user@host
-
-Syncs code-only changes for server/$SERVICE_NAME to a VPS.
-If no CLI target is passed, the script falls back to server/.env.dev:
-  - RELAY_DEPLOY_USER
-  - RELAY_DEPLOY_HOST
-  - RELAY_DEPLOY_PORT
-  - RELAY_DEPLOY_PATH
-  - RELAY_DEPLOY_POST_SYNC_CMD
-  - RELAY_DEPLOY_HEALTHCHECK_CMD
-
-Excluded by default:
-  - .env files
-  - operator-managed admin auth file
-  - data/, backups/, export/
-  - logs, caches, node_modules
-
-Examples:
-  $(basename "$0") root@relay-vps:/opt/peermesh/server/relay
-  $(basename "$0") --dry-run --delete --port 2222 --remote /srv/peermesh/server/relay ubuntu@1.2.3.4
-  $(basename "$0") --apply --health-check
-
-Recommended remote commands:
-  RELAY_DEPLOY_POST_SYNC_CMD="docker compose --env-file .env -f docker-compose.yml up -d --build relay"
-  RELAY_DEPLOY_HEALTHCHECK_CMD="curl -fsS http://127.0.0.1:8080/healthz"
-EOF
+  cat <<'USAGE'
+Usage: bash deploy.sh [--dry-run|--inspect] [--apply] [--health-check]
+                      [--operator USER] [--port PORT] [--remote PATH]
+                      [user@host[:/absolute/path]]
+Default: package, stage over SSH/rsync, setup or update, verify health.
+--dry-run: read-only remote validation, no upload or startup.
+--inspect: read-only remote installation inventory (including legacy).
+--operator: existing non-root Docker operator; required for fresh root login.
+Defaults: RELAY_DEPLOY_{USER,HOST,PORT,PATH,OPERATOR} in server/.env.dev.
+--health-check: compatibility flag; health/readiness are always checked.
+Legacy and pending installations block deployment; no adoption workflow is supported.
+USAGE
 }
-
-require_cmd() {
-  if ! command -v "$1" >/dev/null 2>&1; then
-    echo "Missing required command: $1" >&2
-    exit 1
-  fi
+read_env() {
+  [[ -f "$ENV_FILE" ]] || return 0
+  awk -v key="$1" 'index($0,key "=")==1 {v=substr($0,length(key)+2); sub(/^[[:space:]]+/,"",v); sub(/[[:space:]]+$/,"",v); if(v ~ /^".*"$/ || v ~ /^\047.*\047$/) v=substr(v,2,length(v)-2); print v; exit}' "$ENV_FILE"
 }
-
-read_dotenv_value() {
-  key="$1"
-  file="$2"
-  [ -f "$file" ] || return 0
-  awk -v key="$key" '
-    index($0, key "=") == 1 {
-      value = substr($0, length(key) + 2)
-      sub(/^[[:space:]]+/, "", value)
-      sub(/[[:space:]]+$/, "", value)
-      if (value ~ /^".*"$/ || value ~ /^'\''.*'\''$/) {
-        value = substr(value, 2, length(value) - 2)
-      }
-      print value
-      exit
-    }
-  ' "$file"
-}
-
-DRY_RUN=0
-DELETE=0
-SSH_PORT=""
-REMOTE_SPEC=""
-REMOTE_PATH=""
-REMOTE_USER=""
-APPLY=0
-APPLY_ONLY=0
-HEALTH_CHECK=0
-POST_SYNC_CMD=""
-HEALTHCHECK_CMD=""
-
-while [ $# -gt 0 ]; do
+mode=apply; target=; dest=; port=; operator=
+while (($#)); do
   case "$1" in
-    --dry-run)
-      DRY_RUN=1
-      ;;
-    --delete)
-      DELETE=1
-      ;;
-    --apply)
-      APPLY=1
-      ;;
-    --apply-only)
-      APPLY=1
-      APPLY_ONLY=1
-      ;;
-    --health-check)
-      HEALTH_CHECK=1
-      ;;
-    --port)
-      shift
-      [ $# -gt 0 ] || { echo "Missing value after --port" >&2; exit 1; }
-      SSH_PORT="$1"
-      ;;
-    --post-sync-cmd)
-      shift
-      [ $# -gt 0 ] || { echo "Missing value after --post-sync-cmd" >&2; exit 1; }
-      POST_SYNC_CMD="$1"
-      ;;
-    --healthcheck-cmd)
-      shift
-      [ $# -gt 0 ] || { echo "Missing value after --healthcheck-cmd" >&2; exit 1; }
-      HEALTHCHECK_CMD="$1"
-      ;;
-    --remote)
-      shift
-      [ $# -gt 0 ] || { echo "Missing value after --remote" >&2; exit 1; }
-      REMOTE_PATH="$1"
-      ;;
-    --help|-h)
-      usage
-      exit 0
-      ;;
-    -*)
-      echo "Unknown option: $1" >&2
-      usage >&2
-      exit 1
-      ;;
-    *)
-      if [ -n "$REMOTE_SPEC" ]; then
-        echo "Unexpected extra argument: $1" >&2
-        usage >&2
-        exit 1
-      fi
-      REMOTE_SPEC="$1"
-      ;;
+    --help|-h) usage; exit 0;;
+    --dry-run|--inspect) [[ $mode == apply ]] || fail 'Conflicting modes'; mode=${1#--};;
+    --apply|--health-check) :;;
+    --adopt) fail 'Legacy adoption is not supported; use --inspect for read-only inventory';;
+    --operator|--port|--remote)
+      flag=$1; shift; (($#)) || fail "Missing value: $flag"
+      case "$flag" in --operator) operator=$1;; --port) port=$1;; --remote) dest=$1;; esac;;
+    --delete|--sync-only|--apply-only|--post-sync-cmd|--healthcheck-cmd) fail 'Unsupported mode: use the staged full deployment or read-only inspection';;
+    -*) fail "Unknown option: $1";;
+    *) [[ -z $target ]] || fail 'Multiple targets'; target=$1;;
   esac
   shift
 done
-
-ENV_REMOTE_USER="$(read_dotenv_value RELAY_DEPLOY_USER "$ENV_FILE")"
-ENV_REMOTE_HOST="$(read_dotenv_value RELAY_DEPLOY_HOST "$ENV_FILE")"
-ENV_REMOTE_PORT="$(read_dotenv_value RELAY_DEPLOY_PORT "$ENV_FILE")"
-ENV_REMOTE_PATH="$(read_dotenv_value RELAY_DEPLOY_PATH "$ENV_FILE")"
-ENV_POST_SYNC_CMD="$(read_dotenv_value RELAY_DEPLOY_POST_SYNC_CMD "$ENV_FILE")"
-ENV_HEALTHCHECK_CMD="$(read_dotenv_value RELAY_DEPLOY_HEALTHCHECK_CMD "$ENV_FILE")"
-
-if [ -z "$REMOTE_SPEC" ]; then
-  REMOTE_USER="${ENV_REMOTE_USER:-}"
-  REMOTE_HOST="${ENV_REMOTE_HOST:-}"
-  if [ -z "$SSH_PORT" ]; then
-    SSH_PORT="${ENV_REMOTE_PORT:-}"
-  fi
-  if [ -z "$REMOTE_PATH" ]; then
-    REMOTE_PATH="${ENV_REMOTE_PATH:-}"
-  fi
-  if [ -n "$REMOTE_HOST" ]; then
-    if [ -n "$REMOTE_USER" ]; then
-      REMOTE_SPEC="$REMOTE_USER@$REMOTE_HOST"
-    else
-      REMOTE_SPEC="$REMOTE_HOST"
-    fi
-  fi
+if [[ -z $target ]]; then
+  host=$(read_env RELAY_DEPLOY_HOST); user=$(read_env RELAY_DEPLOY_USER)
+  [[ -n $host ]] || fail 'Missing SSH host'
+  target=${user:+$user@}$host
+  port=${port:-$(read_env RELAY_DEPLOY_PORT)}
+  dest=${dest:-$(read_env RELAY_DEPLOY_PATH)}
 fi
-
-[ -n "$REMOTE_SPEC" ] || { usage >&2; exit 1; }
-
-if [ -z "$POST_SYNC_CMD" ]; then
-  POST_SYNC_CMD="${ENV_POST_SYNC_CMD:-}"
+operator=${operator:-$(read_env RELAY_DEPLOY_OPERATOR)}
+if [[ $target == *:* ]]; then
+  [[ -z $dest ]] || fail 'Use either host:path or --remote'
+  dest=${target#*:}; target=${target%%:*}
 fi
-
-if [ -z "$HEALTHCHECK_CMD" ]; then
-  HEALTHCHECK_CMD="${ENV_HEALTHCHECK_CMD:-}"
+[[ $target =~ ^([a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || fail 'Unsafe SSH target'
+[[ -z $port || ( $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ) ]] || fail 'Invalid SSH port'
+[[ -z $operator || $operator =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || fail 'Invalid operator'
+dest=${dest%/}
+[[ $dest =~ ^/[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)+$ && /$dest/ != */../* && /$dest/ != */./* ]] || fail 'Unsafe or missing absolute remote path'
+[[ -f $HELPER ]] || fail 'Missing remote deployment helper'
+command -v ssh >/dev/null || fail 'Missing ssh'
+ssh_args=(); rsh=ssh
+if [[ -n $port ]]; then ssh_args+=(-p "$port"); rsh="ssh -p $port"; fi
+remote() { ssh -T "${ssh_args[@]}" "$target" "$@"; }
+uid=$(remote 'id -u')
+[[ $uid =~ ^[0-9]+$ ]] || fail 'Cannot determine remote UID'
+prefix=; rsync_path=rsync
+if [[ $uid != 0 ]]; then
+  remote 'sudo -n true' || fail 'Root or non-interactive sudo required'
+  prefix='sudo -n '; rsync_path='sudo -n rsync'
+  if [[ -z $operator ]]; then operator=$(remote 'id -un'); fi
 fi
-
-case "$REMOTE_SPEC" in
-  *:*)
-    if [ -n "$REMOTE_PATH" ]; then
-      echo "Do not use --remote together with user@host:/path form" >&2
-      exit 1
-    fi
-    REMOTE_HOST="${REMOTE_SPEC%%:*}"
-    REMOTE_PATH="${REMOTE_SPEC#*:}"
-    ;;
-  *)
-    REMOTE_HOST="$REMOTE_SPEC"
-    ;;
-esac
-
-[ -n "$REMOTE_PATH" ] || {
-  echo "Remote path is required. Pass user@host:/path or --remote /path." >&2
-  exit 1
+[[ -z $operator || $operator =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || fail 'Invalid operator'
+# All interpolated arguments above are restricted to shell-safe characters.
+# Explicit inventory can report limited legacy permission drift. The normal
+# deployment and dry-run paths must still pass strict validation.
+remote_action=inspect
+if [[ $mode == inspect ]]; then remote_action=inventory; fi
+state=$(remote "${prefix}bash -s -- $remote_action '$dest' '$operator'" < "$HELPER")
+printf '[DEPLOY] Remote state: %s\n' "$state"
+case "$state" in fresh|ready|legacy|pending) ;; *) fail 'Unknown remote state';; esac
+if [[ $mode == inspect || $mode == dry-run ]]; then
+  printf '[DEPLOY] Read-only inspection complete; no remote files changed\n'
+  if [[ $state == legacy || $state == pending ]]; then printf '[DEPLOY] Full deployment is blocked for this state\n'; fi
+  exit 0
+fi
+[[ $state == fresh || $state == ready ]] || fail 'Legacy/pending installation requires separate review; no files changed'
+if [[ $state == fresh ]]; then
+  [[ -t 0 && -t 1 ]] || fail 'Fresh install requires an interactive terminal'
+  [[ -n $operator ]] || fail 'Specify --operator for fresh installation'
+fi
+command -v rsync >/dev/null || fail 'Missing rsync'
+work=$(mktemp -d); stage=
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if [[ -n $stage ]]; then
+    remote "${prefix}bash -s -- cleanup '$stage'" < "$HELPER" || printf '[DEPLOY WARN] Staging cleanup failed: %s\n' "$stage" >&2
+  fi
+  rm -rf -- "$work"
+  exit "$status"
 }
-
-require_cmd rsync
-require_cmd ssh
-
-if [ "$APPLY" -eq 1 ] && [ -z "$POST_SYNC_CMD" ]; then
-  echo "Apply requested but no post-sync command configured. Set RELAY_DEPLOY_POST_SYNC_CMD or pass --post-sync-cmd." >&2
-  exit 1
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+"$ROOT/tools/package-standalone.sh" "$work/package"
+cp -- "$HELPER" "$work/remote-deployment.sh"
+stage=$(remote "${prefix}bash -s -- stage" < "$HELPER")
+if [[ ! $stage =~ ^/var/tmp/peermesh-relay-release\.[a-zA-Z0-9]{8}$ ]]; then stage=; fail 'Invalid remote stage'; fi
+# Only the temporary, root-owned stage is an rsync destination.
+rsync -rt --chmod=go-w --rsync-path="$rsync_path" -e "$rsh" "$work/" "$target:$stage/"
+cmd="${prefix}bash '$stage/remote-deployment.sh' apply '$dest' '$operator' '$stage' '$state'"
+if [[ $state == fresh ]]; then
+  ssh -t "${ssh_args[@]}" "$target" "$cmd"
+else
+  remote "$cmd"
 fi
-
-if [ "$HEALTH_CHECK" -eq 1 ] && [ -z "$HEALTHCHECK_CMD" ]; then
-  echo "Health check requested but no healthcheck command configured. Set RELAY_DEPLOY_HEALTHCHECK_CMD or pass --healthcheck-cmd." >&2
-  exit 1
-fi
-
-RSYNC_RSH="ssh"
-if [ -n "$SSH_PORT" ]; then
-  RSYNC_RSH="ssh -p $SSH_PORT"
-fi
-
-set -- rsync -az --human-readable --itemize-changes \
-  --exclude '.env' \
-  --exclude '.env.*' \
-  --exclude 'config/admin_auth.json' \
-  --exclude 'config/admin_auth*.json*' \
-  --exclude '/secrets/' \
-  --exclude 'data/' \
-  --exclude 'data_2/' \
-  --exclude 'backups/' \
-  --exclude 'backups_2/' \
-  --exclude 'export/' \
-  --exclude 'logs/' \
-  --exclude 'log/' \
-  --exclude '*.log' \
-  --exclude '.cache/' \
-  --exclude 'cache/' \
-  --exclude 'tmp/' \
-  --exclude 'coverage/' \
-  --exclude 'node_modules/' \
-  --exclude 'helm/' \
-  --exclude 'deploy.sh' \
-  -e "$RSYNC_RSH"
-
-if [ "$DRY_RUN" -eq 1 ]; then
-  set -- "$@" --dry-run
-fi
-
-if [ "$DELETE" -eq 1 ]; then
-  set -- "$@" --delete
-fi
-
-if [ "$APPLY_ONLY" -eq 0 ]; then
-  set -- "$@" "$SCRIPT_DIR/" "$REMOTE_HOST:$REMOTE_PATH/"
-
-  echo "Deploying server/$SERVICE_NAME code to $REMOTE_HOST:$REMOTE_PATH"
-  if [ "$DRY_RUN" -eq 1 ]; then
-    echo "Simulation only, no files will be uploaded."
-  fi
-  "$@"
-fi
-
-SSH_TARGET="$REMOTE_HOST"
-
-run_remote() {
-  remote_cmd="$1"
-  echo "Running remote command on $SSH_TARGET"
-  if [ "$DRY_RUN" -eq 1 ]; then
-    printf '[dry-run] Simulation only, remote command will not run: %s\n' "$remote_cmd"
-    return 0
-  fi
-  if [ -n "$SSH_PORT" ]; then
-    ssh -p "$SSH_PORT" "$SSH_TARGET" "cd '$REMOTE_PATH' && $remote_cmd"
-  else
-    ssh "$SSH_TARGET" "cd '$REMOTE_PATH' && $remote_cmd"
-  fi
-}
-
-if [ "$APPLY" -eq 1 ]; then
-  run_remote "sh ./scripts/production-preflight.sh && $POST_SYNC_CMD"
-fi
-
-if [ "$HEALTH_CHECK" -eq 1 ]; then
-  run_remote "$HEALTHCHECK_CMD"
-fi
+printf '[DEPLOY PASS] Deployment completed\n'
