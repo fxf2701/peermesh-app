@@ -1,166 +1,142 @@
-# Relay Production Guide (Community Ops)
+# Relay Installation & Basic Operation Guide
 
-This guide targets community operators running a self-hosted public relay.
+Status: installation and basic operational baseline accepted on 2026-12-04. PeerMesh is an experimental research project; this is not a certification of production security, protocol interoperability or availability.
 
-## Production Readiness Checklist
+## 1. Supported operating model
 
-- **Security:** enable request signatures (`REQUEST_SIGNATURE_REQUIRED=1`) or mTLS
-  for federation peers; do not expose ingest/fetch without auth or IP controls.
-- **Edge/WAF:** apply reverse proxy rules (rate limits, size limits, IP allowlist)
-  and restrict `/metrics` and `/readyz` to internal networks.
-- **Redis:** enable Redis for shared rate limits and nonce cache if running more
-  than one relay instance.
-- **Backups:** schedule Postgres backups and verify restore procedures.
-- **Monitoring:** scrape `/metrics`, set alerts for DB saturation, error budget,
-  federation sync failures, and rate-limit spikes.
-- **Secrets:** store credentials and tokens in a secret manager; avoid plaintext
-  in git or shell history.
+- Linux with rootful Docker Engine and Docker Compose; one production Relay per host. No host Node.js, npm or PostgreSQL client required.
+- Build a standalone package from a reviewed source revision. Production is not a checkout of the development simulation. Registry plus two Relays remains a development-only topology.
+- Choose an existing non-root Linux operator with Docker access. Docker access is privileged (effectively root-equivalent); restrict it to trusted administrators. The application and backup utility run as UID/GID `20002:20002`.
+- Choose a dedicated absolute installation path with an existing trusted parent chain, no symlinks, and no group/world-write permissions. Do not change a shared parent without assessing other services.
+- Compose project and `pg_data` volume identity must remain stable. The default project follows the installation directory name; for a directory named `relay`, the volume is `relay_pg_data`. Do not change project overrides or move an installed service casually.
+- Default HTTP binding is `127.0.0.1:8080` (container port 8080); PostgreSQL is internal-only. `RELAY_HOST_PORT` sets the host port, not `PORT`. A host reverse proxy with TLS is optional for local installation and required for normal Internet exposure; restrict Admin access to authorized operators, and keep metrics/readiness private as appropriate. Do not open the database port.
+- Fresh setup enables request signatures and leaves Registry integration disabled.
 
-## SLO/SLA Targets (Operations)
+## 2. Prepare the host and package
 
-These are suggested targets for community relays; adjust based on capacity.
+On the target host, install Docker and the Compose plugin, create the operator and grant Docker access according to your system's administration policy. For remote deployment, the SSH identity must be root or have non-interactive sudo; rsync must be available at both ends. Confirm Docker and Compose work under the operator identity. The reviewed baseline uses `node:20-alpine` and `postgres:16` images; access to image registries and package repositories is required for first provisioning/build. Review runtime support and security updates separately before broader production use.
 
-### Availability
-- **Relay API availability:** 99.5% monthly (ingest/fetch endpoints).
-- **Readiness availability:** 99.0% monthly (`/readyz`).
+### A. Local installation from a standalone package
 
-### Latency
-- **Ingest latency p95:** < 500 ms.
-- **Fetch latency p95:** < 800 ms.
-
-### Error Budget
-- **Error rate:** < 2% over 10 minutes (aligns with alert rule).
-- **Error budget burn:** investigate if sustained > 2% for 10m.
-
-### Federation Health
-- **Cursor lag:** < 5 minutes (300s).
-- **Sync failures:** no sustained failures > 10 minutes.
-
-### Database Saturation
-- **Pool in-use ratio:** < 90%.
-- **Pool wait avg:** < 200 ms.
-- **Pool waiting:** < 5 connections.
-
-## Alert Thresholds (Ops)
-
-Recommended alert thresholds used by the alert rules template:
-
-- DB pool in-use ratio > 90% for 5m.
-- DB pool wait avg > 200ms for 5m.
-- DB pool waiting > 5 for 5m.
-- Error rate > 2% for 10m.
-- Federation cursor lag > 300s for 10m.
-- Federation sync failures > 0 for 10m.
-- Federation cursor regression > 0 for 15m.
-## 1) Prepare the host
-- Install Docker + Docker Compose (or run via systemd if not using Docker).
-- Ensure firewall rules allow only required ports (typically 443 and 22).
-- Provision a domain and TLS certificate (recommended via reverse proxy).
-
-## 2) Configure relay env
-Create `server/relay/.env` with production values for a standalone relay:
+On a source machine, from the repository root (GNU shell utilities required; packaging does not need Docker, Node.js or npm):
 
 ```bash
-PORT=8080
-SERVER_MODE=community
-DATABASE_URL=postgres://user:pass@db-host:5432/relay
-REDIS_URL=redis://redis:6379
-
-REQUEST_SIGNATURE_REQUIRED=1
-REQUEST_SIGNATURE_SECRET=change-me
-REQUEST_SIGNATURE_SKEW_SECONDS=300
-
-REGISTRY_HEARTBEAT_ENABLED=0
-REGISTRY_CLIENT_ACCESS_GRANTS_ENABLED=0
-CLIENT_RELAY_SESSIONS_ENABLED=0
-REGISTRY_FEDERATION_SESSIONS_ENABLED=0
-
-FEDERATION_PEER_ALLOWLIST=10.0.0.0/8,192.168.0.0/16
-FEDERATION_PEER_BANLIST=
+WORK=$(mktemp -d)
+./server/relay/tools/package-standalone.sh "$WORK/relay"
 ```
 
-Notes:
-- Use strong secrets and store them in a secret manager if possible.
-- The baseline production profile is an independent relay.
-- Enable registry knobs only if you intentionally join a registry-managed deployment.
-- Before first Admin UI login, initialize the instance-specific Relay Admin credential on the VPS using Node.js on the host:
+The output must not exist and must be outside the server source tree. Transfer only the resulting package to the chosen new installation directory over a trusted channel. Preserve executable modes. Do not transfer `.env.dev`, runtime data or development credentials. Use a clean, dedicated path, e.g. `/opt/peermesh/relay` with trusted parents. Then on the target host:
 
 ```bash
-cd /path/to/repo
-node server/relay/scripts/bootstrap-dev-admin.js --file server/relay/secrets/relay/admin_auth.json
+cd /opt/peermesh/relay
+sudo ./tools/setup-production.sh --operator peermesh
 ```
 
-- The bootstrap CLI prompts interactively for a password of at least 8 characters and refuses to overwrite an existing credential.
-- Each additional Relay must have its own credential directory. For example, Relay 2 uses `server/relay/secrets/relay-2/admin_auth.json`.
-- Docker mounts the selected instance directory at `/app/admin-secrets:rw`, while `/app/config` remains read-only.
-- `ADMIN_AUTH_FILE=/app/admin-secrets/admin_auth.json` is the container credential path.
-- `server/relay/secrets/` is operator-managed persistent state and must remain on the VPS across deployments.
-- Never supply Admin passwords as command-line arguments.
-- Deployment synchronization excludes `secrets/` and legacy Admin credential files, including when rsync uses `--delete`.
-- If you enable federation, configure `FEDERATION_PEERS` + `FEDERATION_SYNC_GIDS`.
-- For federation traffic, require TLS end-to-end; use mTLS for peer-to-peer
-  authentication when available.
-- Keep production runtime files under `server/relay/`:
-  - `server/relay/.env`
-  - `server/relay/docker-compose.yml`
-  - `server/relay/start.sh`
-  - `server/relay/stop.sh`
-- Keep operator-managed persistent directories on the VPS:
-  - `server/relay/config/`
-  - `server/relay/data/`
-  - `server/relay/backups/`
-  - `server/relay/logs/`
+Replace `peermesh` with your existing operator. Setup generates production configuration and local secrets if absent, prompts for a new Admin password on an interactive terminal, validates the installation, builds the image and starts Relay and PostgreSQL. `--prepare-only` provisions without startup. To start afterward as the operator, use `./start.sh --build --wait`. Do not create an empty credential manually or copy development secrets.
 
-## 3) Kubernetes (Helm) deployment
-Helm chart lives at `server/helm/relay` and can provision relay + Postgres/Redis,
-plus optional Ingress. Secrets are injected via a Kubernetes Secret.
+### B. Remote installation from the development repository
 
-Quick example:
+Set deployment target values in `server/.env.dev` on the source machine (example only; not the production `.env`):
+
+```dotenv
+RELAY_DEPLOY_USER=root
+RELAY_DEPLOY_HOST=relay-host.example.org
+RELAY_DEPLOY_PORT=22
+RELAY_DEPLOY_PATH=/opt/peermesh/relay
+RELAY_DEPLOY_OPERATOR=peermesh
+```
 
 ```bash
-helm install relay-prod server/helm/relay \
-  --set ingress.enabled=true \
-  --set ingress.hosts[0].host=relay.example.org \
-  --set secrets.databaseUrl="postgres://user:pass@relay-prod-postgres:5432/relay" \
-  --set secrets.redisUrl="redis://relay-prod-redis:6379"
+./server/relay/deploy.sh --dry-run --operator peermesh
+./server/relay/deploy.sh --operator peermesh
 ```
 
-Notes:
-- To use external DB/Redis, disable the bundled services:
-  `--set postgres.enabled=false --set redis.enabled=false`
-- To supply your own Secret, set `secrets.existingSecret` and add
-  `DATABASE_URL` / `REDIS_URL` keys to that secret.
+Proceed only when the dry-run reports `fresh` for a new install. The second command packages, stages via SSH/rsync, provisions and starts services, waits for health, and cleans staging. Use an interactive terminal. `--inspect` is a read-only inventory; dry-run checks installation state, not all application prerequisites. `legacy` and `pending` block ordinary remote deployment. Legacy adoption is not implemented/supported; do not bypass guards by creating or deleting markers. Never use a destructive cleanup as a routine repair. `deploy.sh` is source-side only and is not included in the standalone package.
 
-Example with Ingress TLS + annotations:
+## 3. First-start verification
+
+From the installation root, as operator:
 
 ```bash
-helm install relay-prod server/helm/relay \
-  --set ingress.enabled=true \
-  --set ingress.className=nginx \
-  --set ingress.hosts[0].host=relay.example.org \
-  --set ingress.hosts[0].paths[0].path=/ \
-  --set ingress.hosts[0].paths[0].pathType=Prefix \
-  --set ingress.tls[0].hosts[0]=relay.example.org \
-  --set ingress.tls[0].secretName=relay-tls \
-  --set ingress.annotations."nginx\.ingress\.kubernetes\.io/proxy-body-size"=10m \
-  --set ingress.annotations."nginx\.ingress\.kubernetes\.io/ssl-redirect"=true
+cat .peermesh-relay-root
+docker compose ps
+docker exec peermesh-relay id
+docker compose exec -T postgres psql -U postgres -d relay -tAc 'SELECT COUNT(*) FROM schema_migrations;'
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8080/readyz
 ```
 
-Note: Before deploying to a real cluster, run a quick render check:
-`helm template relay server/helm/relay`
+Use the configured host endpoint if different. Expected for the accepted baseline: healthy Relay and PostgreSQL, UID/GID 20002, 17 migrations, `{"status":"ok"}` and `{"status":"ok","db":"ok"}` respectively. Verify named volume and no published PostgreSQL host port in `docker compose ps`. Open `/admin` through an authorized private or TLS-protected route and log in as `admin` using the password entered at setup. Verify unrelated services if sharing the host.
 
-## 4) Deploy (Docker)
+Metadata (inspect runtime-owned paths as root, not by weakening permissions):
+
+| Path | Mode | Owner |
+| --- | --- | --- |
+| Installation root | 0750 | operator |
+| `.env`, `.peermesh-relay-root` | 0600 | operator |
+| `secrets/` | 0700 | operator |
+| `secrets/relay/`, `data/`, `backups/`, `logs/` | 0700 | 20002:20002 |
+| `secrets/relay/admin_auth.json` | 0600 | 20002:20002 |
+
+Marker format: `peermesh-relay-v1 <operator-uid>:<operator-gid> ready`. `ready` means provisioning completed, not that services are healthy. Do not hand-edit the marker. The runtime credential path is `/app/admin-secrets/admin_auth.json`; `/app/config` is read-only. Protect `.env`, secrets, runtime data, backups and logs. Do not paste `docker compose config`, full container environment or credential files into support conversations.
+
+## 4. Daily operations
+
+Run as the installation operator, from the installed package root:
 
 ```bash
-server/relay/start.sh --build
+./start.sh --wait
+docker compose ps
+docker compose logs --tail=100 relay postgres
+./stop.sh
 ```
 
-For metrics stack (optional):
+Choose commands as needed; the last command stops services. Restart with `./stop.sh && ./start.sh --wait`, specifying previously enabled profiles when restarting. Stop brings down all production profiles, never removes the database volume. Never pass `--volumes` or use `docker compose down -v` for normal operation. Do not run global Docker pruning commands for maintenance of this service.
+
+Optional backup service: `./start.sh --profiles backup --wait`. Optional metrics: `./start.sh --profiles metrics --wait` (review exposure and credentials first); combine using `--profiles backup,metrics`. Metrics profile acceptance and long-running backup retention are outside the completed tests. Review the active profile set before changes. For authorized config changes preserve `.env` ownership/mode, keep a protected copy, coordinate downtime and use stop/start with the chosen profiles; `docker restart` alone does not load changed environment values. Start runs preflight; it is not a substitute for functional checks.
+
+Admin password operations (interactive, no password arguments):
 
 ```bash
-cd server/relay
-docker compose --env-file .env -f docker-compose.yml --profile metrics up -d
+./tools/production-node.sh reset
+# OR, only for forgotten password recovery:
+./tools/production-node.sh recover
 ```
+
+Use reset with the current password; recovery requires explicit `RECOVER` confirmation and an existing valid credential. Verify new login and previous session rejection. See [Admin operator guide](relay_admin_operator_guide.md). Do not recreate credentials on ordinary updates.
+
+## 5. Backup and updates
+
+As the operator, with a running database:
+
+```bash
+./tools/backup-production.sh backup
+# Replace with the exact basename reported by the preceding command:
+./tools/backup-production.sh restore-drill relay_TIMESTAMP_SUFFIX.dump
+```
+
+The drill checks the checksum and restores to a disposable database on the same PostgreSQL server, then removes that database. It does not overwrite live data. Keep backup/restore markers and backup files protected. The dump covers PostgreSQL only; separately protect `.env`, credentials, configuration, runtime files and off-host backups. See [backup runbook](relay_backup_restore_runbook.md).
+
+Remote updates use the same `deploy.sh` command from the development repository after `--dry-run` reports `ready`. The update requires an existing healthy PostgreSQL service and preflight, takes a database dump before synchronizing release files, preserves the project/volume, existing credentials and operator state, rebuilds and waits for health. For a local package update use `sudo /absolute/new/package/tools/update-production.sh /absolute/installed/relay`. Keep the new package separate from the installation. Do not rsync directly onto the live installation. There is no automatic rollback. Review migration compatibility, secure recovery artifacts and restore-drill results before an update; see [deployment runbook](relay_deploy_rollback_runbook.md).
+
+## 6. Fresh installation defaults
+
+Fresh installs leave `REGISTRY_HEARTBEAT_ENABLED`, `REGISTRY_CLIENT_ACCESS_GRANTS_ENABLED`, `CLIENT_RELAY_SESSIONS_ENABLED` and `REGISTRY_FEDERATION_SESSIONS_ENABLED` at `0`. Registry listing is not required for installation acceptance. Network participation is outside this guide's accepted operational procedure.
+
+## 7. Acceptance and limitations (2026-12-04)
+
+- Local standalone packaging, provisioning, credential reset/recovery, runtime preflight, backup/restore drill, package update and stop/start were accepted in RI-01 through RI-04A.
+- Live fresh SSH deployment, non-root UID/GID, permissions, database initialization (17 migrations), no PostgreSQL host publication, local health/readiness, staging cleanup, public HTTPS and Admin login were accepted in RI-04C.2. Existing Registry and website remained operational.
+- Live ordinary SSH redeployment of a ready installation has not yet been accepted; local package-update and mocked remote-update tests are not equivalent. Long-running backup retention, metrics, full disaster recovery, Kubernetes/systemd deployment, complete client protocol and federation behavior were not accepted by this task.
+- No supported legacy adoption procedure. Never assume a fresh install is a migration or restore.
+
+See [operator documentation index](README.md) for additional references.
+
+---
+
+## Appendix: Deferred network references
+
+The following original network sections are preserved for later review. They are not part of the accepted installation procedure. Do not enable these settings or distribute Registry-wide secrets based on these examples.
 
 ## Optional: enable registry participation
 
@@ -182,45 +158,6 @@ REGISTRY_FEDERATION_SESSION_SIGNING_SECRET=change-me
 ```
 
 These settings are not required for a standalone self-hosted relay.
-
-## 5) Reverse proxy / WAF
-Place a reverse proxy (nginx/traefik) in front of relay:
-- Terminate TLS at the proxy.
-- Enforce rate limits and request size limits.
-- Restrict `/metrics` and `/readyz` to internal IPs only.
-- Allow only needed paths: `/healthz`, `/readyz`, `/metrics`, `/v1/events:ingest`, `/v1/events:fetch`.
-
-See `relay_edge_waf_guidance.md` for examples.
-
-## 6) Operations
-- **Monitoring:** scrape `/metrics` and set alerts for DB saturation, error budget,
-  federation sync failures, and rate-limit spikes.
-
-Alert rules template: `server/relay/config/relay_alert_rules.yml`.
-
-Smoke test (Prometheus rule load):
-
-```bash
-cd server/relay
-docker compose --env-file .env -f docker-compose.yml --profile metrics up -d prometheus
-docker exec -i peermesh-relay-prometheus /bin/sh -c "promtool check rules /etc/prometheus/alert_rules.yml"
-```
-- **Backups:** schedule Postgres backups and test restores.
-- **Rotation:** if not using Docker logs, configure logrotate/systemd.
-- **Updates:** deploy with rolling restarts; validate with smoke tests.
-- **Deploy/Rollback:** see `relay_deploy_rollback_runbook.md`.
-
-## 7) Smoke test after deploy
-
-```bash
-server/relay/scripts/run-smoke-tests.sh
-```
-
-Expected:
-- `PASS smoke_healthz`
-- `PASS smoke_readyz`
-- `PASS smoke_ingest`
-- `PASS smoke_fetch`
 
 ## Relay Network Operations (Seed + Join)
 

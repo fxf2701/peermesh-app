@@ -4,6 +4,24 @@ This runbook describes how to automate Postgres backups for the relay and how
 operators can validate restores. It targets Docker, Kubernetes, and VM setups.
 See `relay_deploy_rollback_runbook.md` for deployment/rollback procedures.
 
+## Current standalone production procedure (accepted locally)
+
+From the installed package root, as the authorized Docker operator with PostgreSQL running:
+
+```bash
+./tools/backup-production.sh backup
+# Use the exact dump basename reported above:
+./tools/backup-production.sh restore-drill relay_TIMESTAMP_SUFFIX.dump
+```
+
+The backup utility writes the custom-format dump and SHA-256 sidecar in `backups/` (runtime-owned, 0700; files 0600). Restore drill verifies the checksum, restores to a unique disposable database, checks key table counts, and removes the disposable database. It never targets the live `relay` database. It can consume disk and DB resources: schedule appropriately. If interrupted, investigate any leftover disposable database before cleanup. Do not manually mark success.
+
+Optional scheduled backup: `./start.sh --profiles backup --wait`. The profile starts a backup immediately and then runs on the configured interval (`BACKUP_INTERVAL_SECONDS`, `BACKUP_RETENTION_DAYS`). Startup backup was tested; long-running scheduling/retention has not been accepted. Use root-authorized protected access to copy backups off-host; encrypt and restrict access. Database dumps do not include `.env`, credentials, runtime files or Registry data. Same-disk backups do not protect against host loss. Live restore/disaster recovery requires a separate reviewed procedure; a successful drill is not authorization to overwrite the live database.
+
+## Historical and advanced reference material (not the current basic production workflow)
+
+The sections below are retained for development, alternative deployment models and advanced recovery planning. Their host paths, container names, host PostgreSQL/Node.js commands, scheduling and Kubernetes examples have not been revalidated for this standalone release. Do not execute them as production instructions without review; use the current procedure above.
+
 ## 1) Objectives
 
 - Automated, periodic backups.

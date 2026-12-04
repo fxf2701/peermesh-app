@@ -129,7 +129,7 @@ Developers interested in research or experimentation may build from source. For 
 
 ### Optional Internet Relay (Development)
 
-Internet relay services are **not required for local BLE mesh communication**. The repository also includes optional relay components for online synchronization and federation experiments. For development and operational setup, including Docker Compose configurations, see [server/README.md](server/README.md).
+Internet relay services are **not required for local BLE mesh communication**. The repository also includes optional relay components for online synchronization and federation experiments. For local development, see [server/README.md](server/README.md). For self-hosted server installation and basic operations, see the [Relay production guide](server/relay/docs/relay_production_guide.md).
 
 Relay infrastructure is a secondary transport path and should not be presented as a prerequisite for using PeerMesh locally.
 

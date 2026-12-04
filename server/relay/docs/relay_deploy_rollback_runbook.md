@@ -1,167 +1,49 @@
 # PeerMesh Relay Deployment + Rollback Runbook
 
-This runbook defines safe deployment, upgrade, validation and rollback procedures for PeerMesh Relay nodes.
+Use the [Relay Installation & Basic Operation Guide](relay_production_guide.md) for current Linux/Docker Compose production installation. This runbook covers ordinary updates; legacy adoption, Kubernetes and host-systemd deployments are not accepted by this task.
 
-This document applies to:
+## 1. Before updating
 
-* Official PeerMesh Relay
-* Trusted Federation Relay
-* Independent Relay Deployments
+- Record current release, operator, Compose project, named PostgreSQL volume, enabled profiles, and migration history. Confirm health/readiness, disk capacity, and an authorized maintenance window.
+- Keep a protected copy of the current release, `.env`, credentials, operator configuration and runtime data. Verify a recent database backup with `./tools/backup-production.sh restore-drill BACKUP_BASENAME`. Keep recovery copies off-host as appropriate. Do not expose secrets.
+- Review migration and protocol compatibility. Network protocol acceptance is separate.
 
-This document does not apply to Registry servers.
+## 2. Update
 
-See:
+From the source repository:
 
-* NODE_OPERATOR_GUIDE.md
-* RELAY_PROTOCOL_SPEC.md
-* FEDERATION_PROTOCOL.md
-* REGISTRY_PROTOCOL.md
+```bash
+./server/relay/deploy.sh --dry-run --operator peermesh
+./server/relay/deploy.sh --operator peermesh
+```
+
+Use your actual operator. The first command must report `ready`. The second stages a standalone release remotely and calls `update-production.sh`. For a local update use a separate new package:
+
+```bash
+sudo /absolute/new/package/tools/update-production.sh /absolute/installed/relay
+```
+
+The utility checks project/volume identity and existing DB health, runs preflight, makes a PostgreSQL dump and checksum before applying manifest-based release synchronization, rebuilds, starts and waits for health. Active backup/metrics profiles are detected for restart. It preserves `.env`, Admin credentials, persistent state and existing operator configuration (schema/init/example files are release assets). It does not delete obsolete release files. Do not sync directly into live installation or use `--delete`. No automatic rollback or atomic release swap is provided.
+
+## 3. Verify after update
+
+Check `docker compose ps`, `/healthz`, `/readyz`, Admin login, runtime UID/GID, project and database volume, applied migrations, database persistence and relevant authorized client/protocol smoke tests. Local endpoints return `{"status":"ok"}` and `{"status":"ok","db":"ok"}`. Verify enabled profiles and unrelated services. Compare protected configuration/credential checksums locally without sharing secret contents. Check that the pre-update dump and checksum exist.
+
+## 4. Failure and recovery
+
+If update fails, stop further deployments and record the phase/error, container health and backup filename. Staging cleanup does not imply rollback. If failure occurred before synchronization, diagnose preflight or backup without changing runtime state. After synchronization, release files may be partially or fully updated even if startup fails. Preserve the database volume, marker, credentials and backups. Never rerun blindly, reinitialize, use `down -v`, or restore over the live database as a reflex.
+
+Recover configuration or the previous reviewed release only after verifying schema compatibility and identifying exactly which changes occurred. A migration downgrade may destroy data; review the SQL and recovery plan separately. For database recovery, validate a dump into a separate disposable database first; a live restore needs a separate explicit plan and authorization. No automated live restore or rollback was accepted in this task. See [backup runbook](relay_backup_restore_runbook.md).
+
+## 5. Acceptance status
+
+RI-04A local package update/persistence and backup/restore-drill passed; RI-04C.2 live fresh SSH deployment passed. Remote-update orchestration was tested with mocks; live ordinary SSH update remains an outstanding acceptance test. Do not represent it as already accepted.
 
 ---
 
-# 1) Pre-Deploy Checklist
+## Appendix: Deferred protocol verification references
 
-Before every deployment:
-
-## Infrastructure
-
-* Confirm host resources are healthy.
-* Confirm storage has sufficient free space.
-* Confirm TLS certificates are valid.
-
-## Backup
-
-* Confirm latest backup exists.
-* Confirm latest restore drill passed.
-* Confirm backup verification passed.
-
-See:
-
-* relay_backup_restore_runbook.md
-
-## Configuration
-
-Verify:
-
-* DATABASE_URL
-* REQUEST_SIGNATURE_REQUIRED=1
-* REQUEST_SIGNATURE_SECRET
-* FEDERATION_ENABLED
-* REGISTRY_URL (if used)
-
-## Compatibility
-
-Verify:
-
-* Android clients remain protocol compatible.
-* Federation peers remain protocol compatible.
-* Relay Protocol changes are documented.
-
----
-
-# 2) Deployment Types
-
-Supported deployment targets:
-
-* Docker Compose
-* VM + systemd
-* Kubernetes
-
----
-
-# 3) Docker Compose Deployment
-
-Pull latest code:
-
-```bash
-git pull
-```
-
-Pull images:
-
-```bash
-cd server/relay
-docker compose --env-file .env -f docker-compose.yml pull
-```
-
-Build and deploy:
-
-```bash
-cd server/relay
-docker compose --env-file .env -f docker-compose.yml up -d --build relay
-```
-
----
-
-# 4) VM Deployment
-
-```bash
-cd /opt/peermesh-relay
-git pull
-./server/relay/scripts/build.sh
-sudo systemctl restart peermesh-relay.service
-```
-
----
-
-# 5) Kubernetes Deployment
-
-```bash
-kubectl apply -f server/helm/relay
-```
-
----
-
-# 6) Database Migrations
-
-Run migrations only after backups are verified.
-
-Docker:
-
-```bash
-docker exec -i peermesh-relay npm run migrate:up
-```
-
-VM:
-
-```bash
-node server/relay/scripts/migrate.js up
-```
-
-Kubernetes:
-
-```bash
-kubectl exec -it deploy/relay -- node scripts/migrate.js up
-```
-
----
-
-# 7) Post-Deploy Verification
-
-## Health Endpoints
-
-```bash
-curl http://localhost:8080/healthz
-curl http://localhost:8080/readyz
-```
-
-Expected:
-
-```json
-{
-  "ok": true
-}
-```
-
----
-
-## Metrics
-
-```bash
-curl http://localhost:8080/metrics
-```
-
----
+The original protocol checks below are retained unchanged for later review. They are not installation acceptance steps.
 
 ## Request Signature Verification
 
@@ -208,99 +90,3 @@ Verify:
 * status active
 
 ---
-
-# 8) Rollback Strategy
-
-Rollback order:
-
-1. Config rollback
-2. Application rollback
-3. Migration rollback
-4. Database restore
-
-Use the least destructive option possible.
-
----
-
-# 9) Config Rollback
-
-Restore previous:
-
-* .env
-* secrets
-* federation config
-* registry config
-
-Restart relay.
-
----
-
-# 10) Application Rollback
-
-Docker:
-
-```bash
-docker compose pull relay:<previous-tag>
-docker compose up -d relay
-```
-
-VM:
-
-```bash
-git checkout <previous-tag>
-sudo systemctl restart peermesh-relay.service
-```
-
----
-
-# 11) Migration Rollback
-
-If supported:
-
-```bash
-node scripts/migrate.js down
-```
-
-Only perform rollback if migration documentation explicitly supports it.
-
----
-
-# 12) Database Restore
-
-If migration rollback is unsafe:
-
-1. Stop relay.
-2. Restore latest verified backup.
-3. Start relay.
-4. Re-run validation checks.
-
-See:
-
-* relay_backup_restore_runbook.md
-
----
-
-# 13) Incident Response
-
-For failed deployment:
-
-* record timestamp
-* record release version
-* record migration version
-* record rollback action
-
-Store incident notes.
-
----
-
-# 14) Release Checklist
-
-Deployment complete when:
-
-* health checks pass
-* ready checks pass
-* protocol tests pass
-* federation tests pass (if enabled)
-* registry heartbeat passes (if enabled)
-* metrics are healthy
-* logs show no critical errors

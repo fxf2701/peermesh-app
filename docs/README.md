@@ -44,7 +44,7 @@ Use this index to find product information, development guidance, technical spec
 
 - Nearby Rooms: [blueprint](specs/NEARBY_ROOM_BLUEPRINT.md) and [user flow](mobile/nearby_room_user_flow.vi.md).
 - BLE transport: [English overview](mobile/BLE_MESH_OVERVIEW.md), [Vietnamese overview](mobile/BLE_MESH_OVERVIEW.vi.md), and [DTN implementation blueprint](specs/DTN_IMPLEMENTATION_BLUEPRINT.md).
-- Relay operation: [node operator guide](server/NODE_OPERATOR_GUIDE.md) and [deployment models](server/RELAY_DEPLOYMENT_MODELS.md).
+- Relay operation: [production installation and basic operations](../server/relay/docs/relay_production_guide.md) (canonical procedure), [node operator guide](server/NODE_OPERATOR_GUIDE.md), [deployment models](server/RELAY_DEPLOYMENT_MODELS.md), and [deployment acceptance tests](tests/relay_deployment.md).
 - Moderation: [product model](moderation/peermesh-play-moderation-model.md) and [Android implementation](moderation/peermesh-android-moderation-implementation-spec.md).
 - UI work: [implementation design reference](design/peermesh-ui-design-spec.md) and [branding guide](assets/peer_mesh_design_system_branding_guide.md).
 

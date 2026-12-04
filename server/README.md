@@ -449,7 +449,9 @@ Environment files are now split by purpose:
 
 ## Development vs Production Commands
 
-Run these commands from the **repository root**. Development and production
+**Current Relay production procedure:** [Relay Installation & Basic Operation Guide](relay/docs/relay_production_guide.md). Production Relay is an installed standalone package, not a development checkout. Older installation examples are superseded by this guide.
+
+Run development commands from the **repository root**, and Relay production commands from the installed package root. Development and production
 use separate launchers, Compose files, and environment files; there is no
 `--production` switch for `server/start.sh`.
 
@@ -457,7 +459,7 @@ use separate launchers, Compose files, and environment files; there is no
 | --- | --- | --- | --- | --- | --- |
 | Development (Registry + 2 Relays) | `./server/start.sh` | `./server/start.sh --build` | `./server/stop.sh` | `server/.env.dev` | `server/docker-compose.dev.yml` |
 | Production Registry | `./server/registry/start.sh` | `./server/registry/start.sh --build` | `./server/registry/stop.sh` | `server/registry/.env` | `server/registry/docker-compose.yml` |
-| Production Relay | `./server/relay/start.sh` | `./server/relay/start.sh --build` | `./server/relay/stop.sh` | `server/relay/.env` | `server/relay/docker-compose.yml` |
+| Production Relay (installed package root) | `./start.sh --wait` | `./start.sh --build --wait` | `./stop.sh` | `.env` | `docker-compose.yml` |
 
 **Development:** The `server/start.sh` launcher enables the `multi` profile by
 default, starting one Registry, two Relays, and their local PostgreSQL/Redis
@@ -587,8 +589,7 @@ change to activate it and invalidate existing sessions. These are authenticated
 password changes, not lost-password recovery; for lost passwords, use a
 separate operator-controlled recovery procedure.
 
-**Production:** Use `--file` with the correct server-local credential path and
-follow the operator guide. Never copy development credentials to Production.
+**Production:** Use the service-specific Docker-only credential utility in the installation/operation guide; for Relay use `./tools/production-node.sh reset` from the installed package root. Never copy development credentials to Production.
 
 ### 3c. Recover forgotten Admin passwords (offline)
 

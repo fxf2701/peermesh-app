@@ -3,6 +3,7 @@
 # Running a PeerMesh Relay Node
 
 > This guide explains how to deploy and operate a PeerMesh relay node.
+> Current installation and basic operations: [Relay production guide](../../server/relay/docs/relay_production_guide.md). The existing network sections are retained unchanged for later review; they are not installation steps or evidence of accepted network functionality. Do not use legacy shared-secret examples for third-party enrollment.
 
 ---
 
@@ -25,29 +26,11 @@ For deployment model selection see:
 
 # 2. Requirements
 
-Minimum VPS:
+Use Linux with rootful Docker Engine and Docker Compose, an existing non-root Docker operator, a dedicated absolute installation path with trusted parent directories, and sufficient storage for PostgreSQL and backups. One production Relay per host is the accepted baseline. Host Node.js, npm and PostgreSQL client are not required.
 
-* 1 vCPU
-* 512 MB RAM
-* 10 GB disk
+Build and transfer the standalone package or use `server/relay/deploy.sh` from the source machine. Follow the [production guide](../../server/relay/docs/relay_production_guide.md) for both paths, including provisioning, interactive Admin setup and preflight. The installed package has its own `.env`, Compose file, launchers and persistent directories; do not operate it as a development checkout. Relay defaults to `127.0.0.1:8080`; PostgreSQL has no published host port.
 
-Recommended:
-
-* Linux
-* Docker
-* Docker Compose
-
-Production layout:
-
-* Relay service: `server/relay/docker-compose.yml`, `server/relay/.env`, `server/relay/start.sh`, `server/relay/stop.sh`
-* Registry service: `server/registry/docker-compose.yml`, `server/registry/.env`, `server/registry/start.sh`, `server/registry/stop.sh`
-
-Developer/local layout is separate:
-
-* `server/docker-compose.dev.yml`
-* `server/.env.dev`
-* `server/start.sh`
-* `server/stop.sh`
+Development remains separate (`server/docker-compose.dev.yml`, `server/.env.dev`, `server/start.sh`, `server/stop.sh`). Registry has its own installation and operations documentation.
 
 ---
 
@@ -113,18 +96,9 @@ REGISTRY_URL=https://registry.peermesh.app
 
 # 6. Relay Configuration
 
-Standalone baseline:
+Setup generates the local configuration and secrets and prompts for the Admin password. Do not copy development credentials or hand-create a replacement credential. The fresh configuration leaves Registry integration disabled. See the production guide for file ownership, permissions and safe configuration changes.
 
-```env
-SERVER_MODE=community
-REQUEST_SIGNATURE_REQUIRED=1
-REQUEST_SIGNATURE_SECRET=replace-me
-
-REGISTRY_HEARTBEAT_ENABLED=0
-REGISTRY_CLIENT_ACCESS_GRANTS_ENABLED=0
-CLIENT_RELAY_SESSIONS_ENABLED=0
-REGISTRY_FEDERATION_SESSIONS_ENABLED=0
-```
+> The following optional network example is retained from the earlier guide for later review, not an accepted setup procedure. Do not distribute Registry-wide secrets.
 
 Optional registry-managed mode:
 
@@ -181,15 +155,14 @@ TLS remains the responsibility of the relay operator.
 
 # 9. Start the Node
 
-```bash
-server/relay/start.sh --build
-```
-
-To stop:
+From the installed package root as operator:
 
 ```bash
-server/relay/stop.sh
+./start.sh --wait
+./stop.sh
 ```
+
+Use the commands as needed. Stop preserves the named database volume. Restart with the same intended profiles. For interactive password reset/recovery and log inspection, see the [Admin operator guide](../../server/relay/docs/relay_admin_operator_guide.md).
 
 ---
 
@@ -214,19 +187,14 @@ Heartbeat confirmation should appear before registry discovery succeeds.
 
 # 11. Verify Relay Health
 
-Check relay:
+Check the configured local endpoint (`127.0.0.1:8080` by default):
 
 ```bash
-curl https://relay01.example.com/healthz
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8080/readyz
 ```
 
-Expected:
-
-```json
-{
-  "status":"ok"
-}
-```
+Expected responses: `{"status":"ok"}` and `{"status":"ok","db":"ok"}`. Verify runtime ownership, database migrations and Admin login using the production guide. If a TLS reverse proxy is configured, verify the authorized HTTPS endpoint as well. A healthy installation does not establish network participation.
 
 ---
 
@@ -254,29 +222,21 @@ Expected:
 
 # 13. Upgrading
 
-Pull new source:
-
-```bash
-git pull
-```
-
-Rebuild:
-
-```bash
-server/relay/start.sh --build
-```
+Use staged package updates, not `git pull` or direct rsync to the live installation. Follow the [deployment and rollback runbook](../../server/relay/docs/relay_deploy_rollback_runbook.md). Updates require a pre-update database backup and preserve operator configuration, credentials and database volume. Live ordinary remote update is pending acceptance. Legacy/pending installations block ordinary deployment; no automatic rollback or adoption workflow is supported.
 
 ---
 
 # 14. Backup
 
-Recommended backups:
+From the installed package root as operator:
 
-* relay database
-* relay configuration
-* TLS certificates
+```bash
+./tools/backup-production.sh backup
+# Substitute the exact dump basename returned by the backup command:
+./tools/backup-production.sh restore-drill relay_TIMESTAMP_SUFFIX.dump
+```
 
-Registry registration is recreated automatically through heartbeat.
+See the [backup and restore runbook](../../server/relay/docs/relay_backup_restore_runbook.md). The drill restores into a disposable database, not the live database. Protect configuration, credentials, runtime files and off-host copies separately; full live restore/disaster recovery is not part of the accepted basic workflow.
 
 ---
 

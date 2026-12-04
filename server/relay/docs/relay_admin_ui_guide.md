@@ -147,19 +147,7 @@ Auth endpoints:
 - `POST /admin/api/auth/logout`
 - `POST /admin/api/auth/change-password` (`current_password`, `new_password`)
 
-Reset password from terminal (shell script):
-
-```bash
-server/relay/scripts/reset-admin-password.sh <new_password>
-```
-
-If omitted, it resets to `ADMIN_DEFAULT_PASSWORD` or `admin`.
-
-Initialize the auth file:
-
-```bash
-server/relay/scripts/reset-admin-password.sh admin1234
-```
+For production initialization, password change and forgotten-password recovery, follow the [Relay Installation & Basic Operation Guide](relay_production_guide.md). Use the Docker-only interactive `./tools/production-node.sh reset` or `recover` utilities from the installed package root. There is no supported default-password reset or password command-line argument.
 
 ## 7) Validation & Error Handling
 

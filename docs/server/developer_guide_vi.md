@@ -17,7 +17,8 @@ Tài liệu này giúp dev mới biết nhanh: file nào phụ trách chức nă
 ### Điểm vào chính
 - `server/start.sh`: launcher cho local dev stack.
 - `server/stop.sh`: dừng local dev stack.
-- `server/relay/start.sh`, `server/relay/stop.sh`: launcher production riêng cho relay.
+- `server/relay/start.sh`, `server/relay/stop.sh`: launcher production của Relay; vận hành từ standalone package đã cài đặt.
+- `server/relay/deploy.sh`: đóng gói và khai triển qua SSH từ source machine; không nằm trong package cài đặt.
 - `server/registry/start.sh`, `server/registry/stop.sh`: launcher production riêng cho registry.
 - `server/relay/src/index.js`: khởi động relay runtime.
 - `server/relay/src/app.js`: cấu hình relay app, middleware, routing.
@@ -60,7 +61,8 @@ Tài liệu này giúp dev mới biết nhanh: file nào phụ trách chức nă
 - Registry assets: `server/registry/src/public/admin-registry/assets/registry_admin.js`, `registry_admin.css`
 
 ### Data runtime
-- `server/data/`: dữ liệu runtime (ví dụ `public_token.txt`, `audit.log`).
+- `server/data/`: dữ liệu runtime của development (ví dụ `public_token.txt`, `audit.log`).
+- Production Relay: `.env`, `secrets/relay/`, `data/`, `backups/`, `logs/` nằm trong installation root; PostgreSQL dùng named volume. Không đưa các dữ liệu này vào source/package.
 
 ### Scripts
 Scripts được tách theo môi trường + service:
@@ -68,10 +70,11 @@ Scripts được tách theo môi trường + service:
   - `server/start.sh`
   - `server/stop.sh`
   - dùng `server/docker-compose.dev.yml` + `server/.env.dev`
-- Production relay:
-  - `server/relay/start.sh`
-  - `server/relay/stop.sh`
-  - dùng `server/relay/docker-compose.yml` + `server/relay/.env`
+- Production Relay (chạy từ installation root, không phải dev checkout):
+  - `./start.sh`, `./stop.sh`
+  - dùng `docker-compose.yml` + `.env` của installation
+  - `./tools/setup-production.sh`, `./tools/production-node.sh`, `./tools/backup-production.sh`, `./tools/update-production.sh`
+- Source-side Relay: `server/relay/tools/package-standalone.sh`, `server/relay/deploy.sh`; các regression tests của installation/deployment nằm dưới `server/relay/tests/`.
 - Production registry:
   - `server/registry/start.sh`
   - `server/registry/stop.sh`
@@ -93,11 +96,15 @@ Không dùng chung launcher giữa dev và production nữa:
   - `server/registry/stop.sh`
   - `server/registry/.env`
   - `server/registry/docker-compose.yml`
-- Production relay:
-  - `server/relay/start.sh`
-  - `server/relay/stop.sh`
-  - `server/relay/.env`
-  - `server/relay/docker-compose.yml`
+- Production Relay:
+  - standalone package, một Relay trên mỗi Linux host (rootful Docker/Compose)
+  - operator có quyền Docker; application chạy UID/GID `20002:20002`
+  - `.env`, `docker-compose.yml`, `start.sh`, `stop.sh` của installation
+  - PostgreSQL không publish host port; không yêu cầu host Node.js/npm
+  - `server/relay/deploy.sh` trên máy development thực hiện staged deployment; xem [production guide](../../server/relay/docs/relay_production_guide.md)
+  - Fresh installation giữ các Registry integration flags ở trạng thái mặc định disabled.
+
+Topology Registry + hai Relay chỉ dùng cho development simulation; không thay đổi topology này để phục vụ production.
 
 Hai file `server/.env.registry.dev` và `server/.env.relay.dev` không còn là nguồn cấu hình sống cho dev stack hiện tại.
 
@@ -187,8 +194,8 @@ Nếu UI cần dữ liệu mới:
 
 ## 8) Khi debug nhanh
 
-- Logs: `docker logs <container>` hoặc file `server/data/audit.log`.
-- Token hiện tại: `server/data/public_token.txt`
+- Development: `docker logs <container>` hoặc `server/data/audit.log`; token fixture/runtime nằm tại `server/data/public_token.txt`.
+- Production Relay: dùng `docker compose logs --tail=100 relay postgres` từ installation root; kiểm tra runtime logs theo [production guide](../../server/relay/docs/relay_production_guide.md). Không in `.env`, credential files, token hoặc full container environment khi chia sẻ diagnostics.
 
 ---
 

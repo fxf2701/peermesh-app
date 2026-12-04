@@ -18,85 +18,24 @@ This guide is for production Relay operations only.
 
 If this is the first file you opened in this folder, read `README.md` in the same folder first.
 
-Production runtime/layout:
-
-* compose: `server/relay/docker-compose.yml`
-* env: `server/relay/.env`
-* start: `server/relay/start.sh`
-* stop: `server/relay/stop.sh`
-
-Developer/local simulation is intentionally documented separately and should use:
-
-* `server/docker-compose.dev.yml`
-* `server/.env.dev`
-* `server/start.sh`
-* `server/stop.sh`
+For the current standalone layout, installation and lifecycle commands, follow the [Relay Installation & Basic Operation Guide](relay_production_guide.md). Existing network sections are retained for later review and are outside installation acceptance.
 
 ## 0) Service Lifecycle
 
-Typical production lifecycle commands:
+As the installation operator, from the standalone package root:
 
 ```bash
-cd /path/to/repo
-server/relay/start.sh --build
-server/relay/stop.sh
+./start.sh --wait
+./stop.sh
 ```
 
-Optional profiles:
-
-* `server/relay/start.sh --profiles backup`
-* `server/relay/start.sh --profiles metrics`
-* `server/relay/start.sh --profiles backup,metrics`
-
-Notes:
-
-* keep `server/relay/.env` on the VPS and treat it as operator-managed state
-* keep `server/relay/config/`, `server/relay/data/`, and `server/relay/backups/` persistent on the VPS
-* do not use the root `server/start.sh` launcher for production relay service management
+Use `./start.sh --profiles backup,metrics --wait` only if both optional profiles are intended. Stop preserves volumes and stops all profiles. Do not use development launchers for production.
 
 ## 1) Access
 
-- Admin UI is internal only (not public).
-- Ensure IP allowlist permits your client (if enabled).
-  - When `IP_ALLOWLIST` is set, the Admin UI shows a banner to confirm the allowlist is active.
-- Login with the configured admin account.
-
-### Initialize `ADMIN_AUTH_FILE`
-
-If this is the first production start and `server/relay/secrets/relay/admin_auth.json` does not exist yet, create it on the VPS before opening the Relay Admin UI.
-
-Default path:
-
-* `ADMIN_AUTH_FILE=/app/admin-secrets/admin_auth.json`
-
-Recommended initialization:
-
-```bash
-cd /path/to/repo
-node server/relay/scripts/bootstrap-dev-admin.js --file server/relay/secrets/relay/admin_auth.json
-```
-
-What this does:
-
-* creates a new Admin credential with username `admin`, without replacing an existing file
-* prompts for and confirms a password of at least 8 characters without command-line exposure
-* requires Node.js on the operator host and access to the repository scripts
-
-Expected file shape:
-
-```json
-{
-  "username": "admin",
-  "password_hash": "pbkdf2_sha256$..."
-}
-```
-
-Operational notes:
-
-* treat `server/relay/secrets/relay/admin_auth.json` as operator-managed state on the VPS
-* do not commit it to git
-* do not rely on deployment sync to create it automatically
-* current `deploy.sh` excludes `secrets/` and legacy Admin credentials from synchronization and deletion
+- Restrict the Admin UI to authorized operators (private network, TLS and appropriate allowlists).
+- Setup creates `secrets/relay/admin_auth.json` interactively. The container uses `/app/admin-secrets/admin_auth.json`. Do not bootstrap on the host with Node.js, copy development credentials, or supply passwords as arguments.
+- Protect the credential file (0600, UID/GID 20002:20002) and its directory. Normal updates preserve it.
 
 ## 2) Login / Logout
 
@@ -228,7 +167,7 @@ Trust assignment and relay verification belong to Registry administration.
   - Last Backup: last successful backup time.
   - Status: `ok` or `stale` based on `BACKUP_MAX_AGE_SECONDS`.
   - Last Restore Drill: timestamp from `RESTORE_DRILL_OK_FILE`.
-- If restore drill is stale, run a restore drill and update the OK file.
+- If restore drill is stale, use the production restore-drill utility; never touch the marker manually.
 - Troubleshooting checklist:
   - Ensure the backup job is running on schedule (cron/systemd/K8s job).
   - Verify `BACKUP_OK_FILE` path exists and is writable by the job.
@@ -259,54 +198,18 @@ Trust assignment and relay verification belong to Registry administration.
 
 ## 13) Password Change
 
-To change a known password, run this from the repository root on a host with
-Node.js. The script prompts for the current password and the new password twice:
+From the installed package root as the authorized Docker operator:
 
 ```bash
-cd /path/to/repo
-node server/relay/scripts/set-admin-password.js --file server/relay/secrets/relay/admin_auth.json
+./tools/production-node.sh reset
 ```
 
-This command requires the current password. Existing Relay Admin sessions
-are rejected after the credential hash changes.
+Enter the current password and the new password twice. The Docker utility writes the credential using the runtime identity. Verify new login and previous session rejection. Never pass passwords on the command line.
 
 ## 14) Forgotten Password Recovery (Offline)
 
-This procedure is for an authorized operator who cannot provide the
-current Admin password. It requires host filesystem access and is not
-available through the Admin UI or an HTTP API.
+```bash
+./tools/production-node.sh recover
+```
 
-From the repository root:
-
-    # Relay 1
-    node server/relay/scripts/recover-admin-password.js --file server/relay/secrets/relay/admin_auth.json
-
-    # Relay 2 (development)
-    node server/relay/scripts/recover-admin-password.js --file server/relay/secrets/relay-2/admin_auth.json
-
-For production, replace `--file` with the actual server-local credential
-path. Verify the intended Relay instance before proceeding.
-
-The script displays the service, absolute credential path, and username.
-Type `RECOVER`, then enter and confirm a new password of at least
-8 characters. The previous password is not required.
-
-Security requirements:
-
-- Run only as an authorized operator with appropriate host permissions.
-- Never place passwords in command arguments, logs, or shell history.
-- Recovery requires an existing, supported credential file.
-- The replacement file has permission `0600`.
-- Recovering one Relay must not change another Relay's credential.
-- Existing Relay sessions are rejected when checked against the new hash.
-- Verify the new login and rejection of the previous session.
-
-Registry uses a separate recovery script:
-
-    node server/registry/scripts/recover-admin-password.js --file server/registry/config/admin_credentials.dev.json
-
-Use the actual Registry credential path outside development. Restart
-only the affected Registry instance afterward to load the new password
-and invalidate its in-memory sessions.
-
-Use authenticated password change (Section 13) for routine rotation.
+Use an interactive terminal, verify the intended credential and type `RECOVER` when prompted. This requires an existing supported credential, authorized Docker access, and a new password confirmation; it does not require the old password. Verify new login and old-session rejection. If it fails, diagnose rather than deleting the credential or rerunning bootstrap. Registry uses its own separate production guide and utilities.

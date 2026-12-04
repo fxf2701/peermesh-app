@@ -6,14 +6,14 @@ If you are operating a live Relay service, start in this folder instead of the r
 
 Read in this order:
 
-1. `relay_admin_operator_guide.md`
-2. `relay_admin_ui_guide.md`
-3. `relay_production_guide.md`
+1. [Relay Installation & Basic Operation Guide](relay_production_guide.md)
+2. `relay_admin_operator_guide.md`
+3. `relay_admin_ui_guide.md`
 4. `relay_deploy_rollback_runbook.md`
 5. `relay_backup_restore_runbook.md`
 6. `relay_incident_response_runbook.md`
 
-Additional production references:
+Additional references (advanced/legacy procedures have not been revalidated for the standalone production model; follow the basic guide for current commands):
 
 * `relay_tls_edge_guide.md`
 * `relay_edge_waf_guidance.md`
@@ -23,12 +23,12 @@ Additional production references:
 * `relay_disaster_recovery_plan.md`
 * `relay_security_hardening_checklist.md`
 
-Production runtime files:
+Production runtime files (relative to the installed standalone package, not the development checkout):
 
-* compose: `server/relay/docker-compose.yml`
-* env: `server/relay/.env`
-* start: `server/relay/start.sh`
-* stop: `server/relay/stop.sh`
+* compose: `docker-compose.yml`
+* env: `.env`
+* start: `start.sh`
+* stop: `stop.sh`
 
 Use this folder for:
 

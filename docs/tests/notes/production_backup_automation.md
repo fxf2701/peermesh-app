@@ -1,6 +1,22 @@
 # Production Backup Automation Test Notes
 
-Status: not tested yet.
+## Current Docker-only backup baseline (2026-12-04)
+
+Manual PostgreSQL backup, checksum verification, disposable-database restore drill and the initial backup from the optional `backup` Compose profile passed local acceptance. Long-running periodic scheduling and retention remain untested; live VPS backup/restore-drill acceptance is still pending. Full disaster recovery and off-host backup are separate procedures.
+
+Use the [canonical production guide](../../../server/relay/docs/relay_production_guide.md) and [backup runbook](../../../server/relay/docs/relay_backup_restore_runbook.md). From the installed package root as the authorized operator, with PostgreSQL running:
+
+```bash
+./tools/backup-production.sh backup
+# Substitute the actual dump basename reported above:
+./tools/backup-production.sh restore-drill relay_TIMESTAMP_SUFFIX.dump
+```
+
+For optional automatic backup, start with `./start.sh --profiles backup --wait` (preserve any other intended profiles). The backup covers PostgreSQL only; separately protect configuration, credentials and runtime data. Same-host copies do not protect against host/disk loss. Never restore over the live database as part of a drill.
+
+## Historical systemd/Kubernetes test notes
+
+Status: not tested. The remaining sections document the earlier proposed VM and Kubernetes tests, not approved instructions for the current standalone production installation. Revalidate separately before use.
 
 ## Why not tested
 
