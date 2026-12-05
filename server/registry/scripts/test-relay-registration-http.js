@@ -91,7 +91,7 @@ test('actual Registry registration HTTP lifecycle, ownership, policy, digest red
     assert.ok(!JSON.stringify([list,db.prepare('SELECT * FROM registry_audit').all()]).includes(challenge));
     assert.ok(!JSON.stringify(list).includes(row.challenge_digest));
     assert.equal(db.prepare('SELECT count(*) AS n FROM relays').get().n,0);
-    assert.equal(createRelayRegistrationStore(db).updatePolicy({mode:'closed',expectedRevision:1,actor:'fixture-admin',reason:'test'}).ok,true);
+    assert.equal(createRelayRegistrationStore(db).updatePolicy({mode:'closed',expectedRevision:1,actor:'fixture-admin',reason:'maintenance'}).ok,true);
   } finally {db.close();}
   expect(await call(ROOT,{body:input(),session:a}),409,'admission_closed');
   await start(true);

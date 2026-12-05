@@ -6,6 +6,7 @@ const { isUuid, validateRegistration, generateChallenge, encodeCursor, decodeCur
 const LIMITS = Object.freeze({ ttl: 600, ownerPending: 3, globalPending: 1000, retained: 10000,
   ownerAttempts: 10, ipAttempts: 20, globalAttempts: 120, window: 3600, retention: 86400, batch: 100, page: 50 });
 const MODES = Object.freeze(['open', 'approval_required', 'closed']);
+const REASONS = Object.freeze(['maintenance', 'capacity', 'abuse_prevention', 'policy_review', 'reopen_admission', 'operational_change']);
 const fail = (code, retryAfter) => retryAfter === undefined ? { ok: false, code } : { ok: false, code, retryAfter };
 
 function migrateRelayRegistrationSchema(db) {
@@ -121,14 +122,14 @@ function createRelayRegistrationStore(db, { clock = () => Math.floor(Date.now()/
     // Trusted internal Admin caller only; E1-D.2 owns Admin authentication and ingress.
     if (!MODES.includes(mode) || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1 ||
         typeof actor !== 'string' || !actor.length || actor.length > 128 || /[\x00-\x1f\x7f]/.test(actor) ||
-        typeof reason !== 'string' || !reason.trim() || reason.length > 500 || /[\x00-\x1f\x7f]/.test(reason)) return fail('invalid_policy');
+        !REASONS.includes(reason)) return fail('invalid_policy');
     const current = policy.get();
     if (current.revision !== expectedRevision) return fail('revision_conflict');
     if (current.mode !== mode) {
       const now = clock(), auditActor = 'admin:' + actor;
       setPolicy.run(mode,now,auditActor,expectedRevision);
-      // Audit a fixed reason category, not arbitrary text that could contain a secret.
-      audit.run(auditActor,'relay_admission_policy_changed','relay_admission_policy','1',`${current.mode} -> ${mode}; explicit reason supplied`,now);
+      // Persist only an allowlisted reason category, never arbitrary text.
+      audit.run(auditActor,'relay_admission_policy_changed','relay_admission_policy','1',`${current.mode} -> ${mode}; reason=${reason}`,now);
     }
     return { ok:true, policy:policy.get() };
   });
@@ -168,4 +169,4 @@ function createRelayRegistrationStore(db, { clock = () => Math.floor(Date.now()/
     cleanup: () => db.transaction(() => cleanup(clock())).immediate(),
   };
 }
-module.exports = { LIMITS, migrateRelayRegistrationSchema, createRelayRegistrationStore };
+module.exports = { LIMITS, MODES, REASONS, migrateRelayRegistrationSchema, createRelayRegistrationStore };

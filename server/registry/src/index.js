@@ -18,6 +18,7 @@ const { createOperatorStore } = require("./operator_store");
 const { createOperatorAuth } = require("./operator_auth");
 const { createOperatorRateLimits } = require("./operator_rate_limits");
 const { loadOperatorHttpConfig } = require("./operator_http_security");
+const { createAdminAdmissionHttp } = require("./admin_admission_http");
 const { createOperatorHttp } = require("./operator_http");
 const { createRelayRegistrationStore } = require("./relay_registration_store");
 const { createOperatorPortal } = require("./operator_portal");
@@ -31,6 +32,7 @@ const operatorLimits = createOperatorRateLimits(db);
 const operatorAuth = createOperatorAuth(operatorStore);
 const relayRegistrations = createRelayRegistrationStore(db);
 const operatorHttp = createOperatorHttp({ config: operatorConfig, auth: operatorAuth, limits: operatorLimits, registrations: relayRegistrations });
+const adminAdmissionHttp = createAdminAdmissionHttp({ config: operatorConfig, adminAuth, registrations: relayRegistrations, limits: operatorLimits });
 const operatorPortal = createOperatorPortal({ config: operatorConfig, auth: operatorAuth });
 const federationSessions = createFederationSessionManager({ config, store });
 const clientAccessGrants = createClientAccessGrantManager({ config, store });
@@ -1691,6 +1693,8 @@ async function handleRequest(req, res) {
     }
 
     if (await operatorHttp(req, res, url.pathname)) return;
+
+    if (await adminAdmissionHttp(req, res, path)) return;
 
     const adminHandled = await handleRegistryAdmin(req, res, path, url);
     if (adminHandled || path.startsWith("/admin") || url.pathname.startsWith("/registry/admin")) return;

@@ -170,7 +170,7 @@ The protocol establishes control of the Relay private key and operational contro
 
 ## 6. API surface — implemented account/portal and proposed enrollment
 
-E1-B/E1-C implemented the following routes behind the default-off feature gate. Exact wire contract: [Registry Operator Authentication API](../../server/registry/docs/registry_operator_auth_api.md). E1-D.2a adds candidate Operator registration routes to this same boundary, as recorded in the [Relay Registration Contract](../contracts/RELAY_REGISTRATION_CONTRACT.md); Docker acceptance pending. Remaining enrollment and membership routes are proposed. Freeze their exact methods, canonicalization, error envelopes and schemas before coding. Use a versioned managed namespace; no fallback to legacy HMAC for these paths. The v2 paths below are provisional, not a decision to reuse or replace a particular existing URL.
+E1-B/E1-C implemented the following routes behind the default-off feature gate. Exact wire contract: [Registry Operator Authentication API](../../server/registry/docs/registry_operator_auth_api.md). E1-D.2a added Docker-accepted Operator registration routes to this same boundary; E1-D.2b adds the candidate Admin admission routes, as recorded in the [Relay Registration Contract](../contracts/RELAY_REGISTRATION_CONTRACT.md). Remaining enrollment and membership routes are proposed. Freeze their exact methods, canonicalization, error envelopes and schemas before coding. Use a versioned managed namespace; no fallback to legacy HMAC for these paths. The v2 paths below are provisional, not a decision to reuse or replace a particular existing URL.
 
 | Method and path | Caller / auth | Function |
 |---|---|---|
@@ -181,7 +181,7 @@ E1-B/E1-C implemented the following routes behind the default-off feature gate. 
 | `POST /operator/api/auth/register`, `/login`, `/logout` | Account-specific controls | Implemented registration and session lifecycle |
 | `POST /operator/api/auth/recover`, `/password`, `/recovery-codes/rotate` | Recovery proof or session + CSRF + current password as applicable | Implemented recovery/change/rotation |
 
-E1-D.2a candidate Operator registration API (Docker acceptance pending):
+E1-D.2a Operator registration API (Docker accepted):
 
 | Method and path | Caller / auth | Function |
 |---|---|---|
@@ -189,6 +189,13 @@ E1-D.2a candidate Operator registration API (Docker acceptance pending):
 | `POST /operator/api/registrations` | Owner session + CSRF | Create challenge |
 | `GET /operator/api/registrations/:id` | Owner session | Sanitized status |
 | `POST /operator/api/registrations/:id/cancel` | Owner + CSRF | Cancel pending registration |
+
+E1-D.2b candidate Admin admission API (Docker acceptance pending):
+
+| Method and path | Caller / auth | Function |
+|---|---|---|
+| `GET /admin/api/admission-policy` | Registry Admin session, trusted ingress | Read mode/revision |
+| `POST /admin/api/admission-policy` | Registry Admin + CSRF, exact origin, fixed reason code | Atomic revision-guarded policy update |
 
 Remaining proposed enrollment API (not implemented):
 
@@ -208,7 +215,6 @@ Remaining proposed enrollment API (not implemented):
 | `POST /admin/api/membership/activate` (Relay) | Local admin + CSRF/re-auth | Confirm import and activate |
 | `POST /admin/api/membership/leave` (Relay) | Local admin + CSRF/re-auth | Stop participation and request deregistration |
 | `POST /admin/api/memberships/:id/suspend`, `/resume`, `/revoke` (Registry) | Registry admin + CSRF/reason | Membership enforcement |
-| `POST /admin/api/admission-policy` (Registry) | Registry admin + CSRF/reason | Configure open/manual/closed mode |
 | `POST /admin/api/registrations/:id/approve`, `/deny` (Registry) | Registry admin + CSRF/reason | Manual admission after verification |
 | `POST /v2/registry/memberships/leave` | Signed current Relay proof | Durable membership exit and receipt recovery |
 | `POST /v2/registry/identity/rotation/*` | Owner authorization + old/new key proofs | Rotation challenge, commit, receipt recovery |
@@ -310,7 +316,7 @@ Physical schema and transitions are recorded in the [Operator Account Contract](
 |---|---|
 | `relay_identities` | Stable Relay ID, public key, unique fingerprint, owner ID, key version, status; no private key |
 | `relay_registrations` (E1-D.1; Docker accepted) | Owner FK, profile/hostname/port, request ID, digest, pending/cancelled/expired state, timestamps and admission revision. Later key binding/verification fields and states remain proposed. |
-| `relay_admission_policy` (E1-D.1; Docker accepted) | Singleton open/approval_required/closed, revision, timestamp and Admin actor. Internal store only; HTTP/approval deferred. |
+| `relay_admission_policy` (E1-D.1; Docker accepted) | Singleton open/approval_required/closed, revision, timestamp and Admin actor. Admin policy HTTP candidate in E1-D.2b; actual approval deferred. |
 | `relay_verification_jobs` | Registration or membership FK, candidate endpoint generation, nonce digest, lease/attempt/expiry, result; bounded queue, no raw response body |
 | `relay_memberships` | ID, identity FK, registry/federation ID, approved endpoint/profile/port, last observed IP, candidate and verified endpoint generations, verification status/time, trust ceiling and administratively assigned trust, state, policy version, activation/last-seen times; one current membership per identity (including suspended/leave-pending), unique verified endpoint among current memberships (proposed initial constraint) |
 | `relay_activation_tokens` | Activation ID, registration/membership FK, token digest, issue/expiry/redeemed/revoked times; one valid token per registration |
@@ -319,7 +325,7 @@ Physical schema and transitions are recorded in the [Operator Account Contract](
 | `managed_request_nonces` | Key ID / purpose / nonce unique, expiry; atomically consumed, persistent replay protection |
 | `registry_audit` | Extend existing audit with actor type/id, action, registration/membership ID, sanitized outcome, correlation ID |
 
-See [Relay Registration Contract](../contracts/RELAY_REGISTRATION_CONTRACT.md) for the E1-D.1 persistence boundary, validation, quotas and E1-D.2a candidate Operator HTTP integration. No registration UI, Admin policy API, verification, membership or directory behavior is added at this checkpoint.
+See [Relay Registration Contract](../contracts/RELAY_REGISTRATION_CONTRACT.md) for the E1-D.1 persistence boundary, validation, quotas and E1-D.2a Docker-accepted Operator HTTP and E1-D.2b candidate Admin policy HTTP integration. No registration UI, approval, verification, membership or directory behavior is added at this checkpoint.
 
 Reuse existing `relays` as a directory projection or migrate its role after reviewing foreign keys and all reads. Do not maintain two independent sources of truth. Directory eligibility must join current membership and current verified endpoint, effective trust and per-operation transport capability, never merely `last_seen`. Add schema migration tests on copies of the current SQLite database shape; preserve beta/feedback/moderation, policy, audit and historical rows. No destructive migration or automatic legacy membership promotion.
 
@@ -485,7 +491,7 @@ Do not overload existing `admin_auth.js` with public accounts or reuse legacy HM
 
 ## 15. Delivery plan and acceptance gates
 
-E0–E5 remain the delivery sequence. The owner supplied E0 v0.2 commit `b4f3f57`, E1-A `6db4d17`, v0.3 `dfb69aa`, accepted regression checkpoint `749fe7b`, and E1-B `3f815f9` on `task/relay`. E1-C including Terms style and minimum password eight passed automated and manual acceptance (`2da0f1e`). Documentation reconciliation `f4b7b71` and persistent Development lifecycle `3f68492` were owner-reported committed and pushed. E1-D.1 passed owner Docker 24 headless suites and Chromium, preview migration and SQLite integrity checks; committed as `21590d0`. Existing account login after this migration was not explicitly reported. E1-D.2a Operator API candidate awaits Docker acceptance. No public enrollment or production rollout until required gates pass.
+E0–E5 remain the delivery sequence. The owner supplied E0 v0.2 commit `b4f3f57`, E1-A `6db4d17`, v0.3 `dfb69aa`, accepted regression checkpoint `749fe7b`, and E1-B `3f815f9` on `task/relay`. E1-C including Terms style and minimum password eight passed automated and manual acceptance (`2da0f1e`). Documentation reconciliation `f4b7b71` and persistent Development lifecycle `3f68492` were owner-reported committed and pushed. E1-D.1 passed owner Docker 24 headless suites and Chromium, preview migration and SQLite integrity checks; committed as `21590d0`. Existing account login after this migration was not explicitly reported. E1-D.2a Operator API passed Docker 2/2 focused groups, all 25 headless suites and Chromium; commits `21590d0` and `4236422` were pushed. E1-D.2b Admin API candidate awaits Docker acceptance. Preview rebuild/login after E1-D.2a and actual timer cycle not explicitly reported. No public enrollment or production rollout until required gates pass.
 
 | Phase | Deliverable | Gate / status |
 |---|---|---|
@@ -496,7 +502,7 @@ E0–E5 remain the delivery sequence. The owner supplied E0 v0.2 commit `b4f3f57
 | E1-C | Landing and Operator Portal | Accepted 23 headless suites + one Chromium suite, manual functional/style review; My Relays placeholder only; `2da0f1e` |
 | E1-C-DOC | Architecture, contracts and runbooks | Accepted and committed `f4b7b71` |
 | Infrastructure | Persistent Development preview/test lifecycle | Accepted and pushed `3f68492`; stop/start account persistence and test SIGTERM verified; actual reboot not yet tested |
-| E1-D | Owned registration records and admission foundation | In progress: E1-D.1 schema/store/validators/tests Docker accepted and committed; E1-D.2a Operator API candidate, E1-D.2b Admin API, E1-D.3 UI, E1-D.4 integration/docs pending; no verification/bundle |
+| E1-D | Owned registration records and admission foundation | In progress: E1-D.1 schema/store/validators/tests Docker accepted and committed; E1-D.2a Operator API accepted/pushed; E1-D.2b Admin API candidate pending Docker acceptance, E1-D.3 UI, E1-D.4 integration/docs pending; no verification/bundle |
 | E1-E | Legacy Admin bundle removal | Pending; verify no global secret export and unrelated Admin behavior |
 | E2 | Identity, signed local authorization, endpoint verifier | A/B distinct keys; all three profiles, declared ports, trusted observed IP, endpoint proof, anti-spam and SSRF tests; no bundle for unverified request |
 | E3 | Bundle issuance and Relay Membership UI/activation | Owner-only signed JSON, preview, binding, single-use redemption, crash-safe activation |

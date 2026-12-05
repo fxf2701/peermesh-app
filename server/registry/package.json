@@ -10,6 +10,7 @@
     "start": "node src/index.js",
     "check": "node --check src/*.js",
     "test:relay-registration-http": "node --test scripts/test-relay-registration-http.js",
+    "test:admin-admission-http": "node --test scripts/test-admin-admission-http.js",
     "test:relay-registration-foundation": "node --test scripts/test-relay-registration-foundation.js",
     "test:operator-portal": "node --test scripts/test-operator-portal.js",
     "test:operator-portal-browser": "node --test scripts/test-operator-portal-browser.js",

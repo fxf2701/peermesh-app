@@ -36,6 +36,7 @@ ALL_SUITES=(
     test:operator-portal
     test:relay-registration-foundation
     test:relay-registration-http
+    test:admin-admission-http
 )
 
 usage() {

@@ -40,7 +40,7 @@ A failing build or test stops the runner and propagates its exit status.
 
 `--e1a` runs the six E1-A acceptance suites. `--all` runs the explicit allowlist
 of headless npm suites (including cross-component heartbeat compatibility);
-it contained 23 suites at E1-C, 24 at Docker-accepted E1-D.1, and contains 25 with the E1-D.2a Operator registration HTTP candidate; Docker acceptance of the added suite is pending; it does not include browser automation or production preflight tests requiring a different harness. `--list` shows the allowlist.
+it contained 23 suites at E1-C, 24 at Docker-accepted E1-D.1, and contained 25 at Docker-accepted E1-D.2a, and contains 26 with the E1-D.2b Admin admission HTTP candidate; Docker acceptance of the new suite is pending; it does not include browser automation or production preflight tests requiring a different harness. `--list` shows the allowlist.
 
 `--operator-browser` builds `peermesh-registry:dev-test-browser` from `Dockerfile.browser` and runs the Chromium account journey separately, with no external network, no mounts or published ports, read-only root, non-root runtime, dropped capabilities and no-new-privileges. Chromium uses `--no-sandbox` only inside this disposable test harness; never use it for general browsing or production. `--all` and `--operator-browser` both rebuild current source. Owner final E1-C run passed both commands. For interactive local testing see [Portal runbook](registry_operator_portal_runbook.md); its host-network exception is not part of automated tests.
 Update it when new isolated suites are added, or legacy suites are removed.
@@ -64,4 +64,6 @@ persistent local preview. The helpers do not manage the existing project Compose
 
 E1-D.1 tests only the internal registration persistence layer, not a public registration API or UI. The new suite uses isolated SQLite fixtures, including simultaneous writers, quota/capacity, expiry, ownership and rollback checks. No development preview data is used. See the project Relay Registration Contract for the candidate scope.
 
-E1-D.2a adds `./test.sh test:relay-registration-http` (two groups: routing/security with in-memory HTTP streams; real loopback Registry HTTP with disposable SQLite, two operator accounts and restart). No development preview DB or Admin API is used. The local adapter run passed both groups; authoritative Docker acceptance remains pending.
+E1-D.2a adds `./test.sh test:relay-registration-http` (two groups: routing/security with in-memory HTTP streams; real loopback Registry HTTP with disposable SQLite, two operator accounts and restart). No development preview DB or Admin API is used. The owner Docker run passed both groups, all 25 headless suites and Chromium.
+
+E1-D.2b adds `./test.sh test:admin-admission-http` (two groups: mocked HTTP boundary and real loopback Registry subprocess with distinct Admin/Operator sessions, policy modes, concurrent revision conflict, audit and restart). The candidate local adapter run passed 2 new + 13 registration regression groups; authoritative Docker acceptance of 26 headless suites and Chromium remains pending. No live preview or Production database/credentials are used.

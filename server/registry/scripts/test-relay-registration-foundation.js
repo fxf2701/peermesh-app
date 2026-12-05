@@ -50,7 +50,7 @@ test('additive migration preserves E1-C accounts, legacy relay, and durable poli
   assert.equal(store.getPolicy().mode,'open');
   assert.equal(store.getPolicy().revision,1);
   assert.ok(f.create(store,a).ok);
-  assert.ok(store.updatePolicy({mode:'approval_required',expectedRevision:1,actor:'fixture-admin',reason:'review'}).ok);
+  assert.ok(store.updatePolicy({mode:'approval_required',expectedRevision:1,actor:'fixture-admin',reason:'policy_review'}).ok);
   migrateRelayRegistrationSchema(db);
   assert.equal(store.getPolicy().mode,'approval_required');
   assert.equal(store.getPolicy().revision,2);
@@ -97,7 +97,7 @@ test('expiry boundary, bounded cleanup and actual terminal retention; no reopeni
 test('closed/approval_required modes, compare-and-set and session invalidation across connections',t=>{
   const f=fixture(t), a=f.account(), other=f.open(); const first=f.create(f.store,a);
   assert.ok(first.ok);
-  const change=(store,mode,expectedRevision)=>store.updatePolicy({mode,expectedRevision,actor:'fixture-admin',reason:'explicit reason'});
+  const change=(store,mode,expectedRevision)=>store.updatePolicy({mode,expectedRevision,actor:'fixture-admin',reason:'operational_change'});
   assert.equal(change(f.store,'closed',1).policy.revision,2);
   assert.equal(change(other.store,'open',1).code,'revision_conflict');
   assert.equal(change(other.store,'closed',2).policy.revision,2);
@@ -126,7 +126,7 @@ test('transactional rollback on audit/insert failure; no secret emitted or parti
   f.db.exec("CREATE TRIGGER fail_reg_audit BEFORE INSERT ON registry_audit WHEN NEW.action LIKE 'relay_%' BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END;");
   assert.throws(()=>f.create(f.store,a),/fixture audit failure/);
   assert.equal(f.store.list(a.digest).registrations.length,0);
-  assert.throws(()=>f.store.updatePolicy({mode:'closed',expectedRevision:1,actor:'admin',reason:'test'}),/fixture audit failure/);
+  assert.throws(()=>f.store.updatePolicy({mode:'closed',expectedRevision:1,actor:'admin',reason:'maintenance'}),/fixture audit failure/);
   assert.equal(f.store.getPolicy().revision,1); assert.equal(f.store.getPolicy().mode,'open');
   f.db.exec('DROP TRIGGER fail_reg_audit');
   const made=f.create(f.store,a); assert.ok(made.ok);

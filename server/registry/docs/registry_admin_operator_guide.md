@@ -17,7 +17,7 @@ They do not operate relay message transport.
 
 This guide is for production Registry operations only.
 
-Terminology: the Registry Administrator in this guide is not the Relay Operator Account introduced in E1-A–E1-C. Operator accounts have separate credentials, cookies, recovery codes and access boundary. They cannot administer Registry or enroll a Relay yet. The public feature remains default-off. See [Operator Portal runbook](registry_operator_portal_runbook.md) for the implemented Development workflow. Individual account suspend/resume exists only as internal store operations; no supported Admin UI/API/CLI yet. Existing Admin bundle export remains legacy behavior pending E1-E/cutover; never expose it to new operators. Admin visual alignment is future work.
+Terminology: the Registry Administrator in this guide is not the Relay Operator Account introduced in E1-A–E1-C. Operator accounts have separate credentials, cookies, recovery codes and access boundary. They cannot administer Registry or activate a Relay membership yet; they can create temporary owned registrations in the enabled Development environment. The public feature remains default-off. See [Operator Portal runbook](registry_operator_portal_runbook.md) for the implemented Development workflow. Individual account suspend/resume exists only as internal store operations; no supported Admin UI/API/CLI yet. Existing Admin bundle export remains legacy behavior pending E1-E/cutover; never expose it to new operators. Admin visual alignment is future work.
 
 If this is the first file you opened in this folder, read `README.md` in the same folder first.
 
@@ -743,3 +743,7 @@ Relay:
 * event storage
 
 These services should be operated independently.
+
+## Managed enrollment admission (Development candidate only)
+
+E1-D.2b adds Admin-only `GET`/`POST /admin/api/admission-policy` behind the default-off Operator feature gate. Use the isolated Docker tests documented in [Docker testing](registry_docker_testing.md); no supported manual preview Admin credentials or policy UI yet. The POST requires canonical same-origin trusted ingress, Admin session and CSRF, `X-Admin-Request: 1`, positive expected revision and an allowlisted reason (maintenance, capacity, abuse_prevention, policy_review, reopen_admission, operational_change). No free text. Closed prevents new registration, not existing membership operations. Manual approval occurs only after verification in a later milestone. Production authorization remains on hold; the existing legacy Admin login/session/cookie protection needs review before public enablement.

@@ -161,4 +161,4 @@ function createOperatorHttp({ config, auth, limits, registrations, clock = () =>
     return true;
   };
 }
-module.exports={createOperatorHttp,cookieToken};
+module.exports={createOperatorHttp,cookieToken,readJson};
