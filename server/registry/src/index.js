@@ -17,7 +17,7 @@ const { createClientBetaProgramManager, normalizeBetaProgramConfig } = require("
 const { createOperatorStore } = require("./operator_store");
 const { createOperatorAuth } = require("./operator_auth");
 const { createOperatorRateLimits } = require("./operator_rate_limits");
-const { loadOperatorHttpConfig } = require("./operator_http_security");
+const { loadOperatorHttpConfig, sourceIp, singleHeader } = require("./operator_http_security");
 const { createAdminAdmissionHttp } = require("./admin_admission_http");
 const { createOperatorHttp } = require("./operator_http");
 const { createRelayRegistrationStore } = require("./relay_registration_store");
@@ -422,6 +422,29 @@ function normalizeAdminPath(path) {
     return `${ADMIN_ROOT}${path.slice(LEGACY_ADMIN_ROOT.length)}`;
   }
   return path;
+}
+
+// Canonical admission UI and script: same feature gate and ingress as its API.
+function serveAdmissionPage(req, res, path) {
+  const page = path === "/admin/admission";
+  if (!page && path !== "/admin/admission-script.js") return false;
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  const fail = (status, code) => { sendJson(res, status, {ok:false,error:{code}}); return true; };
+  if (!operatorConfig.enabled || req.url !== path) return fail(404, "not_found");
+  if (!sourceIp(req, operatorConfig)) return fail(403, "request_forbidden");
+  if (req.method !== "GET") { res.setHeader("Allow", "GET"); return fail(405, "method_not_allowed"); }
+  if (page) {
+    const cookie = singleHeader(req, "cookie");
+    if (!cookie || cookie.split(";").filter(v => /^registry_admin_session=/.test(v.trim())).length !== 1 || !adminAuth.sessionForRequest(req)) {
+      res.statusCode = 303; res.setHeader("Location", "/admin"); res.end(); return true;
+    }
+  }
+  if (!serveFile(res, pathModule.join(publicAdminRoot, page ? "admission.html" : "admission.js"), page ? "text/html; charset=utf-8" : "application/javascript; charset=utf-8")) return fail(404, "not_found");
+  return true;
 }
 
 function serveRegistryAdminStatic(req, res, path) {
@@ -1695,6 +1718,8 @@ async function handleRequest(req, res) {
     if (await operatorHttp(req, res, url.pathname)) return;
 
     if (await adminAdmissionHttp(req, res, path)) return;
+
+    if (serveAdmissionPage(req, res, path)) return;
 
     const adminHandled = await handleRegistryAdmin(req, res, path, url);
     if (adminHandled || path.startsWith("/admin") || url.pathname.startsWith("/registry/admin")) return;

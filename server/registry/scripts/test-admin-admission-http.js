@@ -85,3 +85,41 @@ test('real Registry admin admission API, separate roles, mode enforcement, atomi
     assert.ok(!JSON.stringify(db.prepare('SELECT * FROM registry_audit').all()).includes('do-not-log-this-secret'));
   } finally{db.close();}
 }));
+
+test('Admission page feature gate, canonical ingress, Admin-only page and CSP', {timeout:30000}, async()=>fixture(async({base,start})=>{
+  const get=(route,opts={})=>fetch(base+route,{redirect:'manual',...opts});
+  await start(false);
+  for(const route of ['/admin/admission','/admin/admission-script.js']) assert.equal((await get(route)).status,404);
+  await start(true);
+  const unauth=await get('/admin/admission');assert.equal(unauth.status,303);assert.equal(unauth.headers.get('location'),'/admin');
+  const login=await get('/admin/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'admin1234'})});
+  assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';')[0];
+  for(const route of ['/admin/admission','/admin/admission-script.js']){
+    const r=await get(route,{headers:{cookie}});assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');assert.match(r.headers.get('content-security-policy'),/frame-ancestors 'none'/);assert.equal(r.headers.get('x-content-type-options'),'nosniff');
+    const body=await r.text();assert.ok(!body.includes(cookie));
+    if(route==='/admin/admission') {assert.match(body,/id="admission-fields"[^>]*disabled/);assert.match(body,/id="admission-save" disabled/);assert.match(body,/src="\/admin\/admission-script.js"/);}
+  }
+  assert.equal((await get('/admin/admission?x=1',{headers:{cookie}})).status,404);
+  assert.equal((await get('/admin/admission',{method:'POST',headers:{cookie}})).status,405);
+  assert.equal((await get('/admin/admission',{headers:{cookie:'registry_operator_session=fake'}})).status,303);
+  assert.equal((await get('/admin/admission',{headers:{cookie:`${cookie}; ${cookie}`}})).status,303);
+  const badHost=await new Promise((resolve,reject)=>require('node:http').get(base+'/admin/admission',{headers:{host:'wrong.example',cookie}},r=>{r.resume();resolve(r.statusCode);}).on('error',reject));assert.equal(badHost,403);
+  assert.match(await (await get('/admin')).text(),/id="admission-link-panel" class="panel hidden"/);
+}));
+
+test('Development Admin credential hash is protected, durable and replaceable without plaintext persistence',()=>{
+  const fs=require('node:fs'),os=require('node:os'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'pm-dev-admin-'));
+  const {read,set}=require('./dev-admin-credential');const {createRegistryAdminAuth}=require('../src/admin_auth');
+  const file=path.join(dir,'preview-admin.scrypt');const a='Local-Dev-only-A!',b='Local-Dev-only-B!';
+  const auth=()=>createRegistryAdminAuth({adminUsername:'preview-admin',adminPasswordHash:read(file),adminSessionTtlSeconds:60});
+  try {
+    assert.notEqual(read(file),read(file));assert.equal(fs.existsSync(file),false);
+    set(file,a);const before=read(file);assert.equal(fs.statSync(file).mode&0o777,0o600);assert.ok(!fs.readFileSync(file,'utf8').includes(a));
+    assert.equal(read(file),before);assert.ok(auth().login('preview-admin',a));
+    for(const invalid of ['short','a'.repeat(129),'a'.repeat(8)+'\n'])assert.throws(()=>set(file,invalid));assert.equal(read(file),before);
+    set(file,b);assert.notEqual(read(file),before);assert.equal(auth().login('preview-admin',a),null);assert.ok(auth().login('preview-admin',b));
+    assert.deepEqual(fs.readdirSync(dir),['preview-admin.scrypt']);
+    fs.chmodSync(file,0o644);assert.throws(()=>read(file));fs.chmodSync(file,0o600);fs.writeFileSync(file,'broken');assert.throws(()=>read(file));
+    fs.unlinkSync(file);fs.symlinkSync('/dev/null',file);assert.throws(()=>read(file));
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});

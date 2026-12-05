@@ -226,3 +226,7 @@ button.danger:not(:disabled):hover { border-color: var(--pm-error-ink); }
 #relay-secret { font-family: ui-monospace, monospace; font-size: .9rem; }
 #relay-challenge .actions { margin-top: 12px; }
 @media (max-width: 660px) { .relay-record dl { grid-template-columns: 1fr; gap: 2px; } .relay-record dd { margin-bottom: 8px; } }
+
+/* Admission page shares the Portal visual foundation without restyling legacy Admin. */
+.admission-select { width: 100%; min-width: 0; background: var(--pm-page); color: var(--pm-heading); border: 1px solid var(--pm-control-border); border-radius: var(--pm-radius-control); padding: 10px 12px; font: inherit; }
+.admission-select:focus-visible { outline: 3px solid var(--pm-focus); outline-offset: 3px; }

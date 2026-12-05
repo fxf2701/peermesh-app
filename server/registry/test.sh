@@ -47,7 +47,7 @@ Usage: ./test.sh --build | --e1a | --all | --check | --list | --operator-browser
   --all    Run syntax checks and all supported headless Registry suites.
   --check  Run JavaScript syntax checks only.
   --list   List supported headless npm test suites (no Docker required).
-  --operator-browser  Run isolated Chromium Operator Portal acceptance.
+  --operator-browser  Run isolated Chromium Operator Portal and Admin admission acceptance.
   test:*   Run one listed npm test suite.
 
 Every test invocation builds from the current source (Docker cache enabled).

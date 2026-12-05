@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Relay Admission Policy · PeerMesh Registry</title><link rel="stylesheet" href="/operator/assets/portal.css"><script defer src="/admin/admission-script.js"></script></head>
+<body><header class="header"><a class="brand" href="/admin">PeerMesh <span>Registry Admin</span></a><nav aria-label="Admin navigation"><a href="/admin">Dashboard</a><a href="/admin/admission" aria-current="page">Admission Policy</a></nav></header>
+<main class="layout portal">
+  <div class="notice">Experimental managed Relay enrollment · Policy management only. Verification, individual approval and activation are not available yet.</div>
+  <section><p class="eyebrow">Federation management</p><h1>Relay Admission Policy</h1><p>Control how new Relay registrations are accepted by this Registry.</p></section>
+  <p id="status" role="status" aria-live="polite">Loading policy…</p><p id="error" role="alert" hidden></p>
+  <section class="notice" aria-labelledby="current-heading"><h2 id="current-heading">Current policy</h2><div class="relay-record"><strong id="admission-current">Unknown</strong><dl><dt>Revision</dt><dd id="admission-revision">—</dd><dt>Updated by</dt><dd id="admission-actor">—</dd><dt>Updated at</dt><dd id="admission-updated">—</dd></dl></div></section>
+  <section class="card relay-stack"><h2>Change admission mode</h2>
+    <noscript><p>JavaScript is required. No policy change has been submitted.</p></noscript>
+    <form id="admission-form" method="post" autocomplete="off">
+      <fieldset id="admission-fields" class="relay-profiles" disabled><legend>Admission mode</legend>
+        <label class="relay-profile"><input type="radio" name="mode" value="open" required><span>Open<small>Accept new Relay registrations.</small></span></label>
+        <label class="relay-profile"><input type="radio" name="mode" value="approval_required"><span>Approval required<small>Accept registrations; require Admin approval after endpoint verification in a later milestone.</small></span></label>
+        <label class="relay-profile"><input type="radio" name="mode" value="closed"><span>Closed<small>Reject new registrations. Existing registrations and memberships are not automatically revoked.</small></span></label>
+        <label>Reason for change<select class="admission-select" name="reason" required><option value="">Select a reason</option><option value="maintenance">Maintenance</option><option value="capacity">Capacity</option><option value="abuse_prevention">Abuse prevention</option><option value="policy_review">Policy review</option><option value="reopen_admission">Reopen admission</option><option value="operational_change">Operational change</option></select></label>
+        <div class="notice" id="admission-proposal" hidden><strong id="admission-transition"></strong><p>Existing registrations and memberships will not be automatically revoked.</p></div>
+        <label class="check" id="admission-confirm-label" hidden><input type="checkbox" name="confirm">I confirm this policy change.</label>
+        <div class="actions"><button id="admission-save" disabled>Save policy</button></div>
+      </fieldset>
+    </form>
+    <div class="actions"><button type="button" class="secondary" id="admission-refresh">Refresh from Registry</button><a href="/admin">Back to dashboard</a></div>
+  </section>
+</main><footer>PeerMesh · Research &amp; experimental · Registry administration</footer></body></html>

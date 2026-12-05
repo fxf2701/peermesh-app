@@ -1098,6 +1098,16 @@ async function loadFeedbackPage() {
 }
 
 async function loadAll() {
+  const admissionLink = document.getElementById("admission-link-panel");
+  if (admissionLink) {
+    admissionLink.classList.add("hidden");
+    // Discover feature availability with the actual authenticated API; legacy
+    // dashboard remains usable when the feature is disabled or inaccessible.
+    const session = csrfToken;
+    fetch("/admin/api/admission-policy", {cache:"no-store", credentials:"same-origin", signal:AbortSignal.timeout(5000)})
+      .then(res => { if (res.ok && csrfToken && csrfToken === session) admissionLink.classList.remove("hidden"); })
+      .catch(() => {});
+  }
   setLoadingStates();
   const relayId = currentRelayId();
   if (relayId && relayDetailGrid) {

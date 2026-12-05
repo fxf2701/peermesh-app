@@ -13,14 +13,16 @@ SCOPE=registry-local-dev-v1
 TARGET=all
 BUILD=0
 MIGRATE=0
+SET_ADMIN=0
 usage() {
     cat <<'EOF'
-Usage: ./start-dev.sh [all|preview|test] [--build] [--migrate-preview]
+Usage: ./start-dev.sh [all|preview|test] [--build] [--migrate-preview] [--set-admin-password]
   all (default)  Start persistent local Portal preview and isolated test workspace.
   preview        Start only the Portal at http://127.0.0.1:18090/.
   test           Start only the disposable interactive test workspace.
   --build        Rebuild selected images from current checkout (Docker cache).
   --migrate-preview  Import a live old temporary preview once, then stop it.
+  --set-admin-password  Prompt for a Development-only Admin password and restart preview (implies --build).
 Existing images are reused by default; missing images are built automatically.
 EOF
 }
@@ -30,12 +32,14 @@ while (($#)); do
         all|preview|test) TARGET="$1";;
         --build) BUILD=1;;
         --migrate-preview) MIGRATE=1;;
+        --set-admin-password) SET_ADMIN=1; BUILD=1;;
         --help|-h) usage; exit 0;;
         *) usage >&2; exit 2;;
     esac
     shift
 done
-[[ "$TARGET" != test || "$MIGRATE" == 0 ]] || fail 'Migration requires preview or all.'
+[[ "$TARGET" != test || ( "$MIGRATE" == 0 && "$SET_ADMIN" == 0 ) ]] || fail 'Migration and Admin password configuration require preview or all.'
+[[ "$MIGRATE" == 0 || "$SET_ADMIN" == 0 ]] || fail 'Migrate first; configure Admin password in a separate invocation.'
 [[ -f "$ROOT/../docker-compose.dev.yml" ]] || fail 'Run only from the full Development checkout.'
 command -v docker >/dev/null || fail 'Docker required.'
 if [[ -n "${DOCKER_CONTEXT:-}" || -z "${DOCKER_HOST:-}" ]]; then
@@ -83,7 +87,8 @@ resume_existing() {
     exists "$name" || return 1
     owned "$name"
     if [[ "$(docker container inspect --format '{{.Image}}' "$name")" != "$(docker image inspect --format '{{.Id}}' "$image")" ]] ||
-       [[ "$name" == "$TEST" && "$(docker container inspect --format '{{.HostConfig.Init}}' "$name")" != true ]]; then
+       [[ "$name" == "$TEST" && "$(docker container inspect --format '{{.HostConfig.Init}}' "$name")" != true ]] ||
+       [[ "$name" == "$PREVIEW" && ( "$SET_ADMIN" == 1 || "$(docker container inspect --format '{{index .Config.Labels "app.peermesh.preview-credential"}}' "$name")" != v1 ) ]]; then
         if [[ "$(docker container inspect --format '{{.State.Running}}' "$name")" == true ]]; then
             docker stop --timeout 20 "$name" >/dev/null || fail "Could not stop $name"
         fi
@@ -139,9 +144,26 @@ if [[ "$TARGET" != test ]]; then
         )
         docker stop --timeout 20 "$OLD" >/dev/null
     fi
+    if [[ "$SET_ADMIN" == 1 ]]; then
+        # Bash builtins + private stdin only: no plaintext in argv/env/history.
+        (
+            set +x
+            umask 077
+            unset password confirmation
+            IFS= read -r -s -p 'Development Admin password (8–128 characters): ' password </dev/tty || fail 'Interactive terminal required.'
+            printf '\n' >/dev/tty
+            IFS= read -r -s -p 'Confirm password: ' confirmation </dev/tty || fail 'Interactive terminal required.'
+            printf '\n' >/dev/tty
+            [[ "$password" == "$confirmation" ]] || fail 'Passwords do not match.'
+            printf '%s' "$password" | docker run --rm -i --network none "${COMMON[@]}" \
+                --mount "type=volume,source=$VOLUME,target=/app/data" \
+                --entrypoint node "$PREVIEW_IMAGE" scripts/dev-admin-credential.js set || exit 1
+            unset password confirmation
+        ) || fail 'Credential was not configured; inspect the error before restarting.'
+    fi
     # Never recreate the old --rm container; this replacement owns a dedicated volume.
     if ! resume_existing "$PREVIEW" "$PREVIEW_IMAGE"; then
-        docker run -d --name "$PREVIEW" --label "$LABEL=$SCOPE" --restart no \
+        docker run -d --name "$PREVIEW" --label "$LABEL=$SCOPE" --label app.peermesh.preview-credential=v1 --restart no \
             --network host "${COMMON[@]}" \
             --mount "type=volume,source=$VOLUME,target=/app/data" \
             --env NODE_ENV=development --env HOST=127.0.0.1 --env PORT=18090 \
@@ -151,11 +173,8 @@ if [[ "$TARGET" != test ]]; then
             --env REGISTRY_OPERATOR_ORIGIN=http://127.0.0.1:18090 \
             --entrypoint sh "$PREVIEW_IMAGE" -ec '
                 umask 077
-                export REGISTRY_ADMIN_PASSWORD_HASH="$(node -e "
-                    const c=require(\"node:crypto\"), salt=c.randomBytes(16);
-                    const key=c.scryptSync(c.randomBytes(32),salt,32);
-                    console.log([\"scrypt\",16384,8,1,salt.toString(\"hex\"),key.toString(\"hex\")].join(String.fromCharCode(36)));
-                ")"
+                REGISTRY_ADMIN_PASSWORD_HASH="$(node scripts/dev-admin-credential.js read)"
+                export REGISTRY_ADMIN_PASSWORD_HASH
                 exec node src/index.js
             ' >/dev/null
     fi
@@ -167,6 +186,7 @@ if [[ "$TARGET" != test ]]; then
     [[ "$ready" == 1 ]] || fail "Preview not healthy; inspect docker logs $PREVIEW (volume retained)."
     echo 'Portal ready: http://127.0.0.1:18090/'
     echo "Persistent volume: $VOLUME"
+    echo 'Development Admin: http://127.0.0.1:18090/admin (preview-admin; configure with --set-admin-password)'
 fi
 if [[ "$TARGET" != preview ]]; then
     if ! resume_existing "$TEST" "$TEST_IMAGE"; then

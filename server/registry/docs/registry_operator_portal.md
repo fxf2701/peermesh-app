@@ -8,7 +8,7 @@ pages (`/operator`, `/operator/relays`, `/operator/account`) require a valid
 operator session at the server; anonymous pages redirect active sessions to the
 portal. Browser GET navigation does not require an Origin header; the E1-B API
 still requires its original ingress, Origin and CSRF checks. No relay registration,
-verification, bundle issuance or real relay list was implemented in E1-C. E1-D.3a now provides candidate UI for real temporary registration records only; verified Relay listings and activation remain unavailable.
+verification, bundle issuance or real relay list was implemented in E1-C. E1-D.3a now provides accepted UI for real temporary registration records only; verified Relay listings and activation remain unavailable.
 
 The portal uses static HTML, CSS and vanilla JavaScript; no third-party assets,
 tracking or frontend libraries. It follows the E1-B API contract, uses HttpOnly
@@ -65,6 +65,6 @@ then extract a shared stylesheet when its packaging scope is agreed.
 
 Project-level PeerMesh Web Design Contract records the accepted tokens and future Admin alignment scope.
 
-## Temporary Relay registrations (E1-D.3a candidate)
+## Temporary Relay registrations (E1-D.3a accepted)
 
-Open My Relays, refresh the owned list, choose Register a Relay, declare an endpoint profile and public port (hostname only for domain HTTPS). Creation returns a one-time challenge; acknowledge the loss warning before returning to the list. Copy only explicitly, or use the manual selection fallback. The UI clears the challenge on continue/pagehide and never stores it in URLs or browser storage. Detail and confirmed cancellation use the existing authenticated registration API. Pagination and Refresh fetch authoritative records; countdowns are estimates, not lifecycle decisions. Closed admission disables creation; the server also enforces policy, including changes after the form is opened. On an uncertain creation result, check the list before a new submission. No endpoint authorization/verification, trust assignment, activation or membership is available. E1-D.3a browser and manual acceptance are pending; follow the Portal runbook.
+Open My Relays, refresh the owned list, choose Register a Relay, declare an endpoint profile and public port (hostname only for domain HTTPS). Creation returns a one-time challenge; acknowledge the loss warning before returning to the list. Copy only explicitly, or use the manual selection fallback. The UI clears the challenge on continue/pagehide and never stores it in URLs or browser storage. Detail and confirmed cancellation use the existing authenticated registration API. Pagination and Refresh fetch authoritative records; countdowns are estimates, not lifecycle decisions. Closed admission disables creation; the server also enforces policy, including changes after the form is opened. On an uncertain creation result, check the list before a new submission. No endpoint authorization/verification, trust assignment, activation or membership is available. E1-D.3a passed 26 headless suites, two Chromium groups and 15 manual checks; follow the Portal runbook for operation.

@@ -145,3 +145,41 @@ test('Chromium owned registrations, three profiles, challenge lifecycle, cancell
     assert.equal(await evaluate("localStorage.length+sessionStorage.length"),0);
   });
 }));
+
+test('Chromium Admin admission page, deliberate policy update, revision conflict and lost response',{timeout:90000},async()=>fixture(async({dir,base,start})=>{
+  await start(true);
+  await browser(dir,base,async({cdp,evaluate,nav,submit,click,wait})=>{
+    const loaded=mode=>wait(()=>evaluate(`document.getElementById('admission-current')?.textContent===${JSON.stringify(mode)} && !document.getElementById('admission-fields').disabled`),'admission policy loaded');
+    const choose=async(mode,reason)=>{
+      await evaluate(`document.querySelector('input[name=mode][value="${mode}"]').click()`);
+      await evaluate(`(()=>{const e=document.getElementById('admission-form').elements.reason;e.value=${JSON.stringify(reason)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      assert.equal(await evaluate("document.getElementById('admission-save').disabled"),true);
+      await evaluate("document.getElementById('admission-form').elements.confirm.click()");
+      assert.equal(await evaluate("document.getElementById('admission-save').disabled"),false);
+    };
+    await nav('/admin/admission');await wait(()=>evaluate("location.pathname==='/admin' && document.getElementById('login-form')!==null"),'Admin redirect');
+    await submit('login-form',{username:'admin',password:'admin1234'});
+    await wait(()=>evaluate("!document.getElementById('admission-link-panel').classList.contains('hidden') && !document.getElementById('app-panel').classList.contains('hidden')"),'admission dashboard link');
+    await nav('/admin/admission');await loaded('Open');
+    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    assert.equal(await evaluate("document.getElementById('admission-save').disabled"),true);
+    await choose('closed','maintenance');await click('admission-save');await loaded('Closed');
+    assert.equal(await evaluate("document.getElementById('admission-revision').textContent"),'2');
+    // Another authenticated update uses the current revision while the UI is stale.
+    await choose('approval_required','policy_review');
+    assert.equal(await evaluate(`(async()=>{const s=await(await fetch('/admin/api/auth/me')).json();return (await fetch('/admin/api/admission-policy',{method:'POST',headers:{'Content-Type':'application/json','X-Admin-Request':'1','X-CSRF-Token':s.data.csrf_token},body:JSON.stringify({mode:'open',expected_revision:2,reason:'reopen_admission'})})).status;})()`),200);
+    await click('admission-save');await wait(()=>evaluate("document.getElementById('error').textContent.includes('Policy changed elsewhere')"),'revision conflict');
+    assert.ok(await evaluate("document.getElementById('admission-fields').disabled"));
+    await click('admission-refresh');await loaded('Open');
+    await choose('approval_required','policy_review');
+    await evaluate(`(()=>{const real=window.fetch.bind(window);window.admissionCalls=0;window.fetch=async(url,opts)=>{const r=await real(url,opts);if(url==='/admin/api/admission-policy'&&opts?.method==='POST'){window.admissionCalls++;window.fetch=real;await r.text();throw Error('simulated lost response');}return r;};})()`);
+    await click('admission-save');await wait(()=>evaluate("document.getElementById('error').textContent.includes('could not be confirmed')"),'lost committed response');
+    assert.equal(await evaluate("window.admissionCalls===1 && document.getElementById('admission-save').disabled"),true);
+    await click('admission-refresh');await loaded('Approval required');
+    await choose('open','reopen_admission');await click('admission-save');await loaded('Open');
+    assert.equal(await evaluate("document.getElementById('admission-revision').textContent"),'5');
+    await nav('/admin');await wait(()=>evaluate("!document.getElementById('logout-button').classList.contains('hidden')"),'Admin logged in');await click('logout-button');await wait(()=>evaluate("!document.getElementById('login-panel').classList.contains('hidden')"),'Admin logged out');
+    await nav('/admin/admission');await wait(()=>evaluate("location.pathname==='/admin'"),'logged-out redirect');
+  });
+}));
