@@ -263,6 +263,50 @@ async function main() {
     );
     console.log("PASS client_access_grant_renew");
 
+    // The trusted-only policy still excludes the HTTP relay (community).
+    // A transport change must not bypass the persisted trust floor.
+    const noCandidates = await api(baseUrl, "/v1/registry/client/sessions", {
+      method: "POST",
+      body: {
+        client_instance_id: "android-device-02",
+        requested_gids: ["group-1"],
+        requested_operations: ["fetch"],
+        network_hints: {
+          transport: "http",
+        },
+      },
+    });
+    assert(noCandidates.res.status === 503, "no candidates should return 503");
+    assert(noCandidates.payload.error.code === "no_candidate_relays", "no candidates code should match");
+    console.log("PASS client_access_grant_rejects_no_candidates");
+
+    const deniedReassign = await api(
+      baseUrl,
+      `/v1/registry/client/sessions/${encodeURIComponent(grant.grant_id)}:renew`,
+      {
+        method: "POST",
+        body: {
+          client_instance_id: "android-device-01",
+          network_hints: { transport: "http" },
+        },
+      }
+    );
+    assert(deniedReassign.res.status === 503, "reassignment below trust floor should be denied");
+    assert(deniedReassign.payload.error.code === "no_candidate_relays", "reassignment denial code should match");
+    console.log("PASS client_access_grant_reassignment_respects_trust_floor");
+
+    const trustRelayHttp = await api(
+      baseUrl,
+      `/admin/api/relays/${encodeURIComponent("relay-http-01")}/trust`,
+      {
+        method: "PATCH",
+        body: { trust_level: "trusted", reason: "reassignment policy test" },
+        cookie,
+        csrfToken,
+      }
+    );
+    assert(trustRelayHttp.res.status === 200, "HTTP relay trust update should succeed");
+
     const reassign = await api(
       baseUrl,
       `/v1/registry/client/sessions/${encodeURIComponent(grant.grant_id)}:renew`,
@@ -280,7 +324,8 @@ async function main() {
     const reassignedGrant = reassign.payload.grant;
     assert(
       reassignedGrant.candidate_relays.length === 1 &&
-        reassignedGrant.candidate_relays[0].relay_id === "relay-http-01",
+        reassignedGrant.candidate_relays[0].relay_id === "relay-http-01" &&
+        reassignedGrant.candidate_relays[0].trust_level === "trusted",
       "renew should allow candidate reassignment"
     );
     console.log("PASS client_access_grant_reassignment");
@@ -310,21 +355,6 @@ async function main() {
     assert(invalidOperations.res.status === 400, "invalid operations should be rejected");
     assert(invalidOperations.payload.error.code === "invalid_requested_operations", "invalid ops code should match");
     console.log("PASS client_access_grant_rejects_invalid_operations");
-
-    const noCandidates = await api(baseUrl, "/v1/registry/client/sessions", {
-      method: "POST",
-      body: {
-        client_instance_id: "android-device-02",
-        requested_gids: ["group-1"],
-        requested_operations: ["ingest"],
-        network_hints: {
-          transport: "http",
-        },
-      },
-    });
-    assert(noCandidates.res.status === 503, "no candidates should return 503");
-    assert(noCandidates.payload.error.code === "no_candidate_relays", "no candidates code should match");
-    console.log("PASS client_access_grant_rejects_no_candidates");
 
     const renewNoCandidates = await api(
       baseUrl,
