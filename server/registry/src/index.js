@@ -19,6 +19,7 @@ const { createOperatorAuth } = require("./operator_auth");
 const { createOperatorRateLimits } = require("./operator_rate_limits");
 const { loadOperatorHttpConfig } = require("./operator_http_security");
 const { createOperatorHttp } = require("./operator_http");
+const { createOperatorPortal } = require("./operator_portal");
 const operatorConfig = loadOperatorHttpConfig();
 const config = loadConfig();
 const db = openDatabase(config.dbPath);
@@ -26,7 +27,9 @@ const store = createRegistryStore(db);
 const adminAuth = createRegistryAdminAuth(config);
 const operatorStore = createOperatorStore(db);
 const operatorLimits = createOperatorRateLimits(db);
-const operatorHttp = createOperatorHttp({ config: operatorConfig, auth: createOperatorAuth(operatorStore), limits: operatorLimits });
+const operatorAuth = createOperatorAuth(operatorStore);
+const operatorHttp = createOperatorHttp({ config: operatorConfig, auth: operatorAuth, limits: operatorLimits });
+const operatorPortal = createOperatorPortal({ config: operatorConfig, auth: operatorAuth });
 const federationSessions = createFederationSessionManager({ config, store });
 const clientAccessGrants = createClientAccessGrantManager({ config, store });
 const clientAbuseReports = createClientAbuseReportManager({ config, store });
@@ -1664,6 +1667,8 @@ async function handleRequest(req, res) {
   const path = normalizeAdminPath(url.pathname);
 
   try {
+    if (operatorPortal(req, res, url.pathname)) return;
+
     if (req.method === "GET" && path === "/") {
       res.statusCode = 302;
       res.setHeader("Location", "/admin");

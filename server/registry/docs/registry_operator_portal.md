@@ -1,0 +1,66 @@
+# Registry Public Landing & Operator Portal (E1-C)
+
+The default-off E1-B feature gate also controls the portal. With
+`REGISTRY_OPERATOR_API_ENABLED=0`, `/` keeps the legacy `/admin` redirect,
+Operator pages/assets return 404, and existing Registry Admin remains available.
+When enabled in isolated development, `/` serves the new landing. Protected
+pages (`/operator`, `/operator/relays`, `/operator/account`) require a valid
+operator session at the server; anonymous pages redirect active sessions to the
+portal. Browser GET navigation does not require an Origin header; the E1-B API
+still requires its original ingress, Origin and CSRF checks. No relay registration,
+verification, bundle issuance or real relay list is implemented in E1-C.
+
+The portal uses static HTML, CSS and vanilla JavaScript; no third-party assets,
+tracking or frontend libraries. It follows the E1-B API contract, uses HttpOnly
+session cookies, keeps CSRF in memory, and renders usernames/codes with textContent.
+Recovery codes are displayed once after registration or rotation, downloadable
+as a sensitive plaintext file only on explicit user action. The user must
+acknowledge secure storage before continuing. Leaving or reloading may lose the
+codes permanently; the UI warns before leaving and clears the view on pagehide.
+No localStorage/sessionStorage is used. A lost response to registration or rotation
+may mean the operation committed; do not automatically retry. Password changes
+and recovery revoke old sessions. Account operations require JavaScript; forms
+are hidden until initialized, and use POST (never credential query strings).
+The landing and portal are English-only for now.
+New passwords (registration, change and recovery) require 8–128 Unicode code
+points and at most 512 UTF-8 bytes, matching the backend. Longer unique
+passphrases are recommended. Existing passwords and sessions are unaffected.
+
+## Docker-only acceptance
+
+From `server/registry`:
+
+```
+./test.sh test:operator-portal
+./test.sh --all
+./test.sh --operator-browser
+```
+
+The headless suite covers routing, disabled behavior, security headers, static
+allowlist, and server-side session guards. `--all` runs 23 headless suites;
+`--operator-browser` builds a separate test-only image with Debian Chromium and
+runs the browser account journey against a temporary loopback Registry inside
+an ephemeral container. It uses Node's built-in WebSocket CDP client, no npm
+browser package. Browser tests are intentionally not part of `--all` so headless
+regression does not require Chromium. The browser command uses `--no-sandbox`
+only for disposable isolated test data, no external network, no mounts, no
+published ports, read-only root, non-root UID, dropped caps and no-new-privileges.
+Never use this browser image or flags for production or general browsing.
+Actual HTTPS proxy/certificate/cookie behavior, production capacity, manual
+visual accessibility review and integrated release checks remain outstanding.
+Do not enable the feature publicly until the integrated release gate.
+
+## Visual foundation — official website Terms of Use
+
+The Portal uses the official website Terms of Use screenshot as its visual
+reference (December 5, 2026). The `--pm-*` semantic tokens in `portal.css`
+define the reusable light-theme foundation: navy navigation, cyan accents,
+slate text and surfaces, light borders, rounded controls/cards and subtle
+shadows. The primary cyan button uses dark text for contrast; focus states
+remain visible. The font is a local system stack, not a downloaded webfont.
+No logo asset or external stylesheet is added by this change.
+
+Keep the existing Portal layout and account flows. This is a styling-only
+change; Registry Admin and Relay Admin are intentionally unchanged. Use the
+same semantic token names as the starting point for their future alignment,
+then extract a shared stylesheet when its packaging scope is agreed.

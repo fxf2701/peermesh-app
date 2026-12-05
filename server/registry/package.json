@@ -9,6 +9,8 @@
     "admin:hash-password": "node scripts/hash-admin-password.js",
     "start": "node src/index.js",
     "check": "node --check src/*.js",
+    "test:operator-portal": "node --test scripts/test-operator-portal.js",
+    "test:operator-portal-browser": "node --test scripts/test-operator-portal-browser.js",
     "test:operator-http": "node --test scripts/test-operator-http.js",
     "test:operator-foundation": "node --test scripts/test-operator-foundation.js",
     "test:operator-crypto": "node --test scripts/test-operator-crypto.js",

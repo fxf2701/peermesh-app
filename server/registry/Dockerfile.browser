@@ -1,0 +1,8 @@
+# Optional browser acceptance image, never used by Production Compose.
+FROM peermesh-registry:dev-test-base
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends chromium fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=test CHROME_BIN=/usr/bin/chromium
+USER 20001:20001

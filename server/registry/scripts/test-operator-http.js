@@ -11,9 +11,10 @@ const { openDatabase } = require('../src/db');
 const { createOperatorRateLimits } = require('../src/operator_rate_limits');
 const { loadOperatorHttpConfig, normalizeIp, ipBucket, sourceIp, originAllowed } = require('../src/operator_http_security');
 const P = '/operator/api/auth/';
-const PASS = 'a long operator passphrase';
-const NEXT = 'another operator passphrase';
-const FINAL = 'final operator passphrase here';
+// Exact minimum-length test-only credentials.
+const PASS = 'TestA!01';
+const NEXT = 'TestB!02';
+const FINAL = 'TestC!03';
 const ADMIN_HASH = 'scrypt$16384$8$1$c880d2df7323d9fdfc95083fd301508c$2b4a5142d0b35d012e7df68ae6e8f368d81bf48af40f8cb594fe7ad379cd9ca2';
 const proxyEnv = { REGISTRY_OPERATOR_API_ENABLED:'1', REGISTRY_OPERATOR_ORIGIN:'https://registry.example.test', REGISTRY_OPERATOR_TRUSTED_PROXIES:'127.0.0.1' };
 function fakeRequest(headers, peer='127.0.0.1') {
@@ -118,6 +119,7 @@ test('HTTP lifecycle, default-off gate, CSRF, cookies, admin isolation, persiste
     expect(await call('register',{body:credentials,headers:{'Content-Type':'text/plain'}}),415,'unsupported_media_type');
     expect(await call('register',{method:'POST',raw:'x'.repeat(5000)}),413,'body_too_large');
     expect(await call('register',{method:'POST',raw:'{'}),400,'invalid_input');
+    expect(await call('register',{address:'192.0.2.13',body:{...credentials,password:'x'.repeat(7)}}),400,'invalid_input');
     const reg=expect(await call('register',{body:credentials}),201);
     assert.equal(reg.cache,'no-store'); assert.equal(reg.cookie,null); assert.equal(reg.data.recovery_codes.length,10);
     const code=reg.data.recovery_codes[0];
@@ -142,10 +144,12 @@ test('HTTP lifecycle, default-off gate, CSRF, cookies, admin isolation, persiste
     const rotated=expect(await call('recovery-codes/rotate',{body:{current_password:PASS},cookie,csrf}),200);
     assert.equal(rotated.data.recovery_codes.length,10);
     expect(await call('recover',{body:{username:'operator.one',recovery_code:code,new_password:NEXT}}),401,'invalid_recovery');
+    expect(await call('recover',{address:'192.0.2.13',body:{username:'operator.one',recovery_code:rotated.data.recovery_codes[0],new_password:'x'.repeat(7)}}),400,'invalid_input');
     expect(await call('recover',{body:{username:'operator.one',recovery_code:rotated.data.recovery_codes[0],new_password:NEXT}}),200);
     expect(await call('session',{cookie}),401,'authentication_required');
     expect(await call('recover',{body:{username:'operator.one',recovery_code:rotated.data.recovery_codes[0],new_password:FINAL}}),401,'invalid_recovery');
     const next=await login(NEXT); const nextCookie=next.cookie.split(';')[0];
+    expect(await call('password',{address:'192.0.2.13',body:{current_password:NEXT,new_password:'x'.repeat(7)},cookie:nextCookie,csrf:next.data.csrf_token}),400,'invalid_input');
     expect(await call('password',{body:{current_password:NEXT,new_password:FINAL},cookie:nextCookie,csrf:next.data.csrf_token}),200);
     expect(await call('session',{cookie:nextCookie}),401,'authentication_required');
     const final=expect(await call('login',{address:'192.0.2.11',body:{username:'operator.one',password:FINAL}}),200);

@@ -11,7 +11,7 @@ function validatePassword(password, { newPassword = true } = {}) {
   if (typeof password !== "string" || !password.isWellFormed() ||
       Buffer.byteLength(password, "utf8") > 512) return false;
   const length = [...password].length;
-  return length >= (newPassword ? 15 : 1) && length <= 128;
+  return length >= (newPassword ? 8 : 1) && length <= 128;
 }
 
 function createPasswordService({ maxConcurrent = 2 } = {}) {

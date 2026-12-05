@@ -8,11 +8,16 @@ const { normalizeUsername } = require("../src/operator_auth");
 test("username and password validation preserves exact passwords", () => {
   assert.equal(normalizeUsername("Alice-01"), "alice-01");
   for (const v of [null, {}, " ab", "éclair", "ab", "a".repeat(33)]) assert.equal(normalizeUsername(v), null);
-  assert.equal(validatePassword("x".repeat(14)), false);
+  assert.equal(validatePassword("x".repeat(7)), false);
+  assert.equal(validatePassword("x".repeat(8)), true);
+  assert.equal(validatePassword("x".repeat(14)), true);
+  assert.equal(validatePassword("😀".repeat(7)), false);
+  assert.equal(validatePassword("😀".repeat(8)), true);
+  assert.equal(validatePassword("x", { newPassword: false }), true);
   assert.equal(validatePassword("x".repeat(128)), true);
   assert.equal(validatePassword("x".repeat(129)), false);
   assert.equal(validatePassword("😀".repeat(128)), true);
-  assert.equal(validatePassword("\ud800".repeat(15)), false);
+  assert.equal(validatePassword("\ud800".repeat(8)), false);
 });
 
 test("async scrypt, unique salts, exact password, malformed hash and bounded concurrency", async () => {

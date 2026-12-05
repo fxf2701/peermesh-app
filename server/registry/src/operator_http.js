@@ -122,4 +122,4 @@ function createOperatorHttp({ config, auth, limits, clock = () => Math.floor(Dat
     return true;
   };
 }
-module.exports={createOperatorHttp};
+module.exports={createOperatorHttp,cookieToken};

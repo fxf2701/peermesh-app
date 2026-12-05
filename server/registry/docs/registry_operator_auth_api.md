@@ -55,6 +55,12 @@ JSON objects must contain exactly the documented string fields (logout `{}`).
 | POST password | current_password, new_password | 200; revoke all account sessions, clear cookie |
 | POST recovery-codes/rotate | current_password | 200 recovery_codes; replace old codes |
 
+Operator passwords set during registration, password change or recovery must
+contain 8–128 Unicode code points (well-formed Unicode, maximum 512 UTF-8 bytes).
+Existing credentials remain valid; login verifies the exact supplied password.
+Long, unique passphrases are recommended; reducing the minimum from 15 to 8
+increases the risk of guessing weak passwords. KDF and rate limits are unchanged.
+
 Success includes `ok: true`; `operator` contains only `id` and `username`.
 Failure includes `ok: false, error: {code}`. 401 for validly formed invalid
 credentials/recovery or absent/invalid authenticated session; 403 for failed
