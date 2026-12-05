@@ -2,9 +2,32 @@
 
 E1-A–E1-C accepted development baseline (2026-12-05). Read [API contract](registry_operator_auth_api.md), [Portal guide](registry_operator_portal.md), [Docker testing](registry_docker_testing.md) and [backup/restore](registry_sqlite_backup_restore_runbook.md). This is not a public deployment authorization. Registry Admin is separate; managed Relay enrollment remains unavailable.
 
-## 1. Isolated manual preview (accepted local workflow)
+## 1. Persistent local preview and interactive test workspace (Development helper)
 
-From the full Development checkout, not the standalone production package:
+From the full Development checkout (`server/registry/`), use `./start-dev.sh` and `./stop-dev.sh`. These helpers are separate from the project-wide `server/start.sh` / `server/stop.sh` and the Registry standalone production scripts. They do not start, stop or change the existing Compose stack or its DB.
+
+```bash
+./start-dev.sh                 # start both; reuse existing images, build if missing
+./start-dev.sh --build         # rebuild from current source, replace changed containers
+./stop-dev.sh                  # stop both; retain named volume and images
+./start-dev.sh preview         # only the persistent Portal preview
+./start-dev.sh test            # only the interactive test workspace
+./stop-dev.sh test             # stop only the interactive workspace
+```
+
+The preview container `peermesh-registry-dev-preview` serves the same exact loopback origin `http://127.0.0.1:18090/`. Its dedicated Docker volume `peermesh-registry-dev-preview-data` contains `/app/data/registry.sqlite` and SQLite sidecar files; accounts and unexpired sessions survive stop, reboot and image replacement. No production credentials or databases are mounted. The Admin hash is random per startup, as before; this is an Operator-only preview. Do not use real credentials. The test workspace `peermesh-registry-dev-test` uses `peermesh-registry:dev-test`, no network, no published ports, no volume, read-only root and temporary `/tmp`. Open with `docker exec -it peermesh-registry-dev-test sh`. Its transient files and active test processes do not survive stop/reboot. The workspace uses Docker `--init` for signal forwarding; the next start replaces a helper-owned workspace created without init even when its image ID is unchanged. Both helpers use `docker stop --timeout 20`. A SIGTERM exit (143) from the idle workspace is acceptable; investigate repeated exit 137. Official acceptance still uses fresh `./test.sh --all` and `./test.sh --operator-browser`, never the interactive workspace. Restart policy is `no`; run the helper again after reboot. No automatic startup is configured. Do not run the helpers concurrently, and stop any interactive test command before replacing the workspace. Do not remove/prune the named preview volume if you want to retain its data.
+
+**One-time migration of an existing temporary preview:** Before reboot or stopping the old `peermesh-registry-ui-preview` container, close its browser tabs and stop all requests, then run:
+
+```bash
+./start-dev.sh --migrate-preview --build
+```
+
+This requires the exact old live temporary preview. The helper takes a SQLite online backup, transfers it through a private temporary host file, validates integrity and imports without overwriting an existing target DB. Only after successful import does it stop the old auto-remove container. The snapshot preserves committed state at backup time; no new requests should be made during migration. If migration fails, do not delete the old container or the new volume; inspect the error first. If the old container has already stopped, its tmpfs DB cannot be recovered by these scripts. In that case start normally and create a new test account. The new persistent preview is a separate Development runtime, not yet integrated with the project's two-Relay Compose network. Integration and actual HTTPS ingress remain later work.
+
+## 1a. Original disposable manual preview (alternative, do not run concurrently)
+
+Use only when a disposable preview is explicitly desired and the persistent preview is stopped. From the full Development checkout, not the standalone production package:
 
 ```bash
 cd ~/projects/peermesh-app/server/registry

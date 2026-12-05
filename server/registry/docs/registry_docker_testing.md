@@ -47,3 +47,16 @@ Update it when new isolated suites are added, or legacy suites are removed.
 The Production Dockerfile and deployment scripts are unchanged. Without an
 npm lockfile, clean builds can resolve different dependency versions; Docker
 caching is not a substitute for dependency locking.
+
+For an optional interactive workspace, `./start-dev.sh test` starts the named
+`peermesh-registry-dev-test` container and `./stop-dev.sh test` stops it.
+Use `docker exec -it peermesh-registry-dev-test sh` for ad hoc diagnostics.
+It retains no test data across stop/reboot. The workspace uses Docker `--init`
+for signal forwarding to `sleep infinity`; an existing helper-owned workspace
+without init is replaced on the next start, even if the image is unchanged.
+Stop uses `--timeout 20`; a normal SIGTERM exit (143) is acceptable.
+Exit 137 warrants investigation if it recurs. It is not the acceptance runner;
+continue to use the fresh isolated `test.sh` containers for authoritative
+regression results. `./start-dev.sh test --build` refreshes the workspace image.
+See [the Portal runbook](registry_operator_portal_runbook.md) for the separate
+persistent local preview. The helpers do not manage the existing project Compose stack.
