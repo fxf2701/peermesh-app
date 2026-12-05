@@ -205,3 +205,24 @@ footer {
   .header nav { gap: 10px; }
   .actions .button { width: 100%; }
 }
+
+/* E1-D registration views reuse the accepted PeerMesh tokens. */
+.relay-stack { display: grid; gap: 16px; margin-top: 16px; }
+.relay-stack h2, .relay-stack p { margin-bottom: 0; }
+.relay-record { display: grid; gap: 8px; }
+.relay-record h3 { margin: 0; }
+.relay-record dl { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); gap: 6px 12px; margin: 10px 0; }
+.relay-record dt { color: var(--pm-muted); }
+.relay-record dd { margin: 0; overflow-wrap: anywhere; }
+.relay-state { font-weight: 650; color: var(--pm-accent-ink); }
+.relay-profiles { display: grid; gap: 10px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.relay-profiles legend { font-weight: 650; color: var(--pm-heading); margin-bottom: 8px; }
+.relay-profile { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--pm-border); border-radius: var(--pm-radius-card); padding: 12px; cursor: pointer; }
+.relay-profile:has(input:checked) { border-color: var(--pm-accent-ink); background: var(--pm-notice-bg); }
+.relay-profile input[type=radio] { width: 18px; height: 18px; margin: 4px 0 0; padding: 0; flex: none; accent-color: var(--pm-accent-ink); }
+.relay-profile small { display: block; }
+button.danger:not(:disabled) { color: var(--pm-error-ink); background: var(--pm-error-bg); border-color: var(--pm-error-border); }
+button.danger:not(:disabled):hover { border-color: var(--pm-error-ink); }
+#relay-secret { font-family: ui-monospace, monospace; font-size: .9rem; }
+#relay-challenge .actions { margin-top: 12px; }
+@media (max-width: 660px) { .relay-record dl { grid-template-columns: 1fr; gap: 2px; } .relay-record dd { margin-bottom: 8px; } }

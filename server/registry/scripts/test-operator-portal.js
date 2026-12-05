@@ -20,7 +20,15 @@ test('portal routing, feature gate, CSP, session ownership and static asset allo
   assert.equal((await post('register',{username:'test.operator',password:PASS})).status,201);
   const login=await post('login',{username:'test.operator',password:PASS});assert.equal(login.status,200);
   const cookie=login.headers.get('set-cookie').split(';')[0];
-  for(const route of ['/operator','/operator/relays','/operator/account']) {const r=await get(route,{headers:{cookie}});assert.equal(r.status,200);assert.ok(!(await r.text()).includes(cookie));}
+  for(const route of ['/operator','/operator/relays','/operator/account']) {const r=await get(route,{headers:{cookie}});assert.equal(r.status,200);const html=await r.text();assert.ok(!html.includes(cookie));
+    if(route==='/operator/relays') {
+      for(const id of ['relay-list','relay-form','relay-detail-view','relay-challenge','relay-secret','relay-confirm-cancel','relay-next','relay-prev']) assert.match(html,new RegExp('id="'+id+'"'));
+      assert.match(html,/<input id="relay-secret" readonly autocomplete="off"[^>]*>/);
+      assert.doesNotMatch(html,/<input id="relay-secret"[^>]*\svalue=/);
+      assert.doesNotMatch(html,/No Relay data is loaded/);
+    }
+  }
+  assert.match(await (await get('/')).text(),/Temporary Relay registration is available; verification and activation are not/);
   assert.equal((await get('/operator/login',{headers:{cookie}})).headers.get('location'),'/operator');
   assert.equal((await get('/admin')).status,200);
 }));

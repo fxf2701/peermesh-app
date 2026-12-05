@@ -74,3 +74,74 @@ test('Chromium account journey, recovery acknowledgement, cookies, responsive la
     assert.equal(await evaluate('localStorage.length + sessionStorage.length'),0);
   });
 }));
+
+test('Chromium owned registrations, three profiles, challenge lifecycle, cancellation, admission and paging',{timeout:90000},async()=>fixture(async({dir,base,start})=>{
+  await start(true);
+  await browser(dir,base,async({cdp,evaluate,page,nav,submit,click,save,wait})=>{
+    const ready=()=>wait(()=>evaluate("!document.getElementById('relay-new').disabled"),'registration list loaded');
+    const listCount=n=>wait(()=>evaluate(`document.querySelectorAll('#relay-list article').length===${n} && !document.getElementById('relay-list-view').hidden`),'registration list count');
+    const selectProfile=profile=>evaluate(`document.querySelector('input[name=endpoint_profile][value="${profile}"]').click()`);
+    const create=async(profile,port,hostname)=>{
+      await click('relay-new');await selectProfile(profile);
+      assert.equal(await evaluate("document.getElementById('relay-host-label').hidden"),profile!=='domain_https');
+      assert.equal(await evaluate("document.getElementById('relay-form').elements.public_port.value"),profile==='public_ip_http'?'80':'443');
+      await submit('relay-form',{public_port:String(port),...(hostname?{hostname}:{})});await page('relay-challenge');
+      assert.equal(await evaluate("/^[A-Za-z0-9_-]{43}$/.test(document.getElementById('relay-secret').value)"),true);
+      assert.equal(await evaluate("document.getElementById('relay-continue').disabled"),true);
+      assert.equal(await evaluate("localStorage.length+sessionStorage.length"),0);
+      await click('relay-select');assert.equal(await evaluate("document.getElementById('relay-secret').selectionEnd-document.getElementById('relay-secret').selectionStart"),43);
+      await click('relay-ack');await click('relay-continue');await page('relays');await ready();
+      assert.equal(await evaluate("document.getElementById('relay-secret').value.length"),0);
+    };
+    await nav('/operator/register');await page('register');await submit('register-form',{username:'relay.browser',password:PASS,confirm:PASS});await save();await page('login');await submit('login-form',{username:'relay.browser',password:PASS});await page('overview');
+    await nav('/operator/relays');await page('relays');await ready();await listCount(0);
+    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    await create('domain_https',8443,'relay.peer-browser.net');await listCount(1);
+    await create('public_ip_https',443);await listCount(2);
+    await create('public_ip_http',8080);await listCount(3);
+    assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    await click('relay-new');await selectProfile('public_ip_http');await submit('relay-form',{public_port:'8081'});
+    await wait(()=>evaluate("document.getElementById('error').textContent.includes('pending registration limit')"),'pending quota');
+    await click('relay-form-back');await ready();
+    await evaluate("[...document.querySelectorAll('#relay-list article')].find(e=>e.textContent.includes('relay.peer-browser.net')).querySelector('button').click()");
+    await wait(()=>evaluate("!document.getElementById('relay-detail-view').hidden"),'detail');
+    await click('relay-cancel');await click('relay-keep');assert.ok(await evaluate("document.getElementById('relay-confirm').hidden"));
+    await click('relay-cancel');await click('relay-confirm-cancel');await wait(()=>evaluate("document.querySelector('#relay-detail .relay-state').textContent==='Cancelled'"),'cancelled');
+    assert.ok(await evaluate("document.getElementById('relay-cancel').disabled"));await click('relay-detail-back');await ready();
+    // Simulate a successful server commit whose response is lost. Do not retry the mutation.
+    await click('relay-new');await selectProfile('public_ip_http');
+    await evaluate(`(()=>{const real=window.fetch.bind(window);window.createCalls=0;window.fetch=async(url,opts)=>{const r=await real(url,opts);if(url==='/operator/api/registrations'&&opts?.method==='POST'){window.createCalls++;window.fetch=real;await r.text();throw Error('simulated lost response');}return r;};})()`);
+    await submit('relay-form',{public_port:'8082'});await wait(()=>evaluate("document.getElementById('error').textContent.includes('result could not be confirmed')"),'lost response');
+    assert.equal(await evaluate("window.createCalls===1 && document.getElementById('relay-create').disabled"),true);
+    await click('relay-form-back');await ready();await listCount(4);
+    // Exercise keyset paging and logical expiry using only isolated test-fixture data.
+    const {openDatabase}=require('../src/db');const {randomUUID}=require('node:crypto');const db=openDatabase(path.join(dir,'registry.sqlite'));
+    try {
+      const owner=db.prepare("SELECT operator_id FROM operator_accounts WHERE username='relay.browser'").get().operator_id;
+      const now=Math.floor(Date.now()/1000);
+      db.prepare("UPDATE relay_registrations SET created_at=?,expires_at=? WHERE operator_id=? AND public_port=8082").run(now-601,now-1,owner);
+      const insert=db.prepare("INSERT INTO relay_registrations(registration_id,operator_id,endpoint_profile,public_port,client_request_id,state,created_at,updated_at,expires_at,terminal_at,admission_revision_at_creation) VALUES(?,?,'public_ip_http',80,?,'cancelled',?,?,?,?,1)");
+      db.transaction(()=>{for(let i=0;i<50;i++)insert.run(randomUUID(),owner,randomUUID(),now-1000-i,now-900-i,now-400-i,now-900-i);
+        const foreign=randomUUID();const passwordHash=db.prepare('SELECT password_hash FROM operator_accounts WHERE operator_id=?').get(owner).password_hash;
+        db.prepare('INSERT INTO operator_accounts(operator_id,username,password_hash,created_at,updated_at) VALUES(?,?,?,?,?)').run(foreign,'foreign.fixture',passwordHash,now,now);
+        insert.run(randomUUID(),foreign,randomUUID(),now-100,now-90,now+500,now-90);
+      }).immediate();
+    }finally{db.close();}
+    await click('relay-refresh');await ready();await listCount(50);
+    assert.ok(await evaluate("[...document.querySelectorAll('#relay-list .relay-state')].some(e=>e.textContent==='Expired')"));
+    await click('relay-next');await ready();await listCount(4);await click('relay-prev');await ready();await listCount(50);
+    // Real Admin API controls creation; the Operator browser never receives Admin credentials.
+    const admin=await fetch(base+'/admin/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json',origin:base},body:JSON.stringify({username:'admin',password:'admin1234'})});assert.equal(admin.status,200);
+    const auth=await admin.json();const cookie=admin.headers.get('set-cookie').split(';')[0];
+    const change=async(mode,revision)=>{const r=await fetch(base+'/admin/api/admission-policy',{method:'POST',headers:{'Content-Type':'application/json',origin:base,cookie,'X-Admin-Request':'1','X-CSRF-Token':auth.data.csrf_token},body:JSON.stringify({mode,expected_revision:revision,reason:'policy_review'})});assert.equal(r.status,200);};
+    await click('relay-new');await selectProfile('public_ip_http');await change('closed',1);await submit('relay-form',{public_port:'8084'});
+    await wait(()=>evaluate("document.getElementById('error').textContent.includes('Admission is closed')"),'policy race');assert.ok(await evaluate("document.getElementById('relay-create').disabled"));
+    await click('relay-form-back');await wait(()=>evaluate("document.getElementById('relay-policy').textContent.includes('Admission is closed') && !document.getElementById('relay-list-view').hidden"),'closed policy');
+    assert.ok(await evaluate("document.getElementById('relay-new').disabled"));
+    await change('approval_required',2);await click('relay-refresh');await ready();assert.ok(await evaluate("document.getElementById('relay-policy').textContent.includes('Admin approval')"));
+    // Account ownership is also covered by the separate real HTTP integration suite.
+    await click('logout');await page('login');
+    assert.equal(await evaluate("localStorage.length+sessionStorage.length"),0);
+  });
+}));
