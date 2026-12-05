@@ -120,6 +120,15 @@ async function main() {
     });
     assert(status.res.status === 200, "status update should succeed");
 
+    // Federation capability and trust do not grant administrative enablement.
+    const federation = await api(baseUrl, "/admin/api/relays/relay-a/federation", {
+      method: "PATCH",
+      body: { federation_enabled: true, reason: "audit export federation seed" },
+      cookie,
+      csrfToken,
+    });
+    assert(federation.res.status === 200, "federation enable should succeed");
+
     const sessionIssue = await api(baseUrl, "/v1/registry/federation/sessions", {
       method: "POST",
       body: { relay_id: "relay-a", requested_gids: ["group-1"] },
