@@ -9,6 +9,8 @@
     "admin:hash-password": "node scripts/hash-admin-password.js",
     "start": "node src/index.js",
     "check": "node --check src/*.js",
+    "test:operator-foundation": "node --test scripts/test-operator-foundation.js",
+    "test:operator-crypto": "node --test scripts/test-operator-crypto.js",
     "test:schema-migration": "node scripts/test-schema-migration.js",
     "test:signing": "node scripts/test-signing.js",
     "test:signed-heartbeat-compat": "node scripts/test-signed-heartbeat-compat.js",

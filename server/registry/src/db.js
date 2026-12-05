@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const Database = require("better-sqlite3");
+const { migrateOperatorSchema } = require("./operator_store");
 const { normalizeBetaProgramConfig } = require("./client_beta_program");
 
 const CLIENT_MODERATION_REPORT_IP_RETENTION_SECONDS = 60 * 60;
@@ -259,6 +260,7 @@ function openDatabase(dbPath) {
     db.exec("ALTER TABLE client_feedback ADD COLUMN feedback_type TEXT NOT NULL DEFAULT 'user_feedback'");
   }
 
+  migrateOperatorSchema(db);
   return db;
 }
 
