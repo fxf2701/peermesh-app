@@ -33,7 +33,7 @@ test("additive, repeatable schema; existing Relay row preserved; account creatio
   db.prepare("INSERT INTO relays(relay_id,public_key,endpoint,last_seen,created_at,updated_at) VALUES(?,?,?,?,?,?)")
     .run("legacy", "legacy-key", "https://relay.test", 1, 1, 1);
   // Simulate an existing Registry without operator tables, then reopen normally.
-  db.exec("DROP TABLE operator_sessions; DROP TABLE operator_recovery_codes; DROP TABLE operator_accounts;");
+  db.exec("DROP TABLE relay_registrations; DROP TABLE relay_admission_policy; DROP TABLE operator_sessions; DROP TABLE operator_recovery_codes; DROP TABLE operator_accounts;");
   db.close();
   const next = f.open();
   migrateOperatorSchema(next.db);

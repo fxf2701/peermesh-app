@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const Database = require("better-sqlite3");
 const { migrateOperatorRateLimits } = require("./operator_rate_limits");
+const { migrateRelayRegistrationSchema } = require("./relay_registration_store");
 const { migrateOperatorSchema } = require("./operator_store");
 const { normalizeBetaProgramConfig } = require("./client_beta_program");
 
@@ -263,6 +264,7 @@ function openDatabase(dbPath) {
 
   migrateOperatorSchema(db);
   migrateOperatorRateLimits(db);
+  migrateRelayRegistrationSchema(db);
   return db;
 }
 

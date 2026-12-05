@@ -34,6 +34,7 @@ ALL_SUITES=(
     test:trust-history
     test:operator-http
     test:operator-portal
+    test:relay-registration-foundation
 )
 
 usage() {

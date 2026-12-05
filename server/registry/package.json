@@ -9,6 +9,7 @@
     "admin:hash-password": "node scripts/hash-admin-password.js",
     "start": "node src/index.js",
     "check": "node --check src/*.js",
+    "test:relay-registration-foundation": "node --test scripts/test-relay-registration-foundation.js",
     "test:operator-portal": "node --test scripts/test-operator-portal.js",
     "test:operator-portal-browser": "node --test scripts/test-operator-portal-browser.js",
     "test:operator-http": "node --test scripts/test-operator-http.js",

@@ -10,6 +10,7 @@ From `server/registry/`:
 ./test.sh --build
 ./test.sh --e1a
 ./test.sh test:operator-foundation
+./test.sh test:relay-registration-foundation
 ./test.sh --check
 ./test.sh --list
 ./test.sh --all
@@ -39,7 +40,7 @@ A failing build or test stops the runner and propagates its exit status.
 
 `--e1a` runs the six E1-A acceptance suites. `--all` runs the explicit allowlist
 of headless npm suites (including cross-component heartbeat compatibility);
-it contains 23 suites at E1-C; it does not include browser automation or production preflight tests requiring a different harness. `--list` shows the allowlist.
+it contained 23 suites at E1-C and contains 24 with the E1-D.1 registration foundation candidate; Docker acceptance of the added suite is pending; it does not include browser automation or production preflight tests requiring a different harness. `--list` shows the allowlist.
 
 `--operator-browser` builds `peermesh-registry:dev-test-browser` from `Dockerfile.browser` and runs the Chromium account journey separately, with no external network, no mounts or published ports, read-only root, non-root runtime, dropped capabilities and no-new-privileges. Chromium uses `--no-sandbox` only inside this disposable test harness; never use it for general browsing or production. `--all` and `--operator-browser` both rebuild current source. Owner final E1-C run passed both commands. For interactive local testing see [Portal runbook](registry_operator_portal_runbook.md); its host-network exception is not part of automated tests.
 Update it when new isolated suites are added, or legacy suites are removed.
@@ -60,3 +61,5 @@ continue to use the fresh isolated `test.sh` containers for authoritative
 regression results. `./start-dev.sh test --build` refreshes the workspace image.
 See [the Portal runbook](registry_operator_portal_runbook.md) for the separate
 persistent local preview. The helpers do not manage the existing project Compose stack.
+
+E1-D.1 tests only the internal registration persistence layer, not a public registration API or UI. The new suite uses isolated SQLite fixtures, including simultaneous writers, quota/capacity, expiry, ownership and rollback checks. No development preview data is used. See the project Relay Registration Contract for the candidate scope.

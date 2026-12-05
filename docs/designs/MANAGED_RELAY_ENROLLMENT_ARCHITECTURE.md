@@ -298,12 +298,13 @@ Registration (temporary) is distinct from membership (durable), connectivity (de
 | `operator_recovery_codes` (implemented) | Integer code ID, owner FK, code digest, generation, created/consumed/revoked timestamps; single-use atomic redemption |
 | `operator_rate_limits` (implemented) | Scoped bucket digest PK, expiry, attempts; durable fixed-window admission budgets |
 
-Physical schema and transitions are recorded in the [Operator Account Contract](../contracts/OPERATOR_ACCOUNT_CONTRACT.md). The following logical entities remain proposed:
+Physical schema and transitions are recorded in the [Operator Account Contract](../contracts/OPERATOR_ACCOUNT_CONTRACT.md). The following logical entities are proposed except the E1-D.1 persistence candidate described below:
 
 | Entity | Essential fields and invariants |
 |---|---|
 | `relay_identities` | Stable Relay ID, public key, unique fingerprint, owner ID, key version, status; no private key |
-| `relay_registrations` | ID, owner FK, endpoint, challenge digest, state, bound key, expiry, verification time, attempt counts; conditional uniqueness for active requests |
+| `relay_registrations` (E1-D.1 candidate; Docker acceptance pending) | Owner FK, profile/hostname/port, request ID, digest, pending/cancelled/expired state, timestamps and admission revision. Later key binding/verification fields and states remain proposed. |
+| `relay_admission_policy` (E1-D.1 candidate; Docker acceptance pending) | Singleton open/approval_required/closed, revision, timestamp and Admin actor. Internal store only; HTTP/approval deferred. |
 | `relay_verification_jobs` | Registration or membership FK, candidate endpoint generation, nonce digest, lease/attempt/expiry, result; bounded queue, no raw response body |
 | `relay_memberships` | ID, identity FK, registry/federation ID, approved endpoint/profile/port, last observed IP, candidate and verified endpoint generations, verification status/time, trust ceiling and administratively assigned trust, state, policy version, activation/last-seen times; one current membership per identity (including suspended/leave-pending), unique verified endpoint among current memberships (proposed initial constraint) |
 | `relay_activation_tokens` | Activation ID, registration/membership FK, token digest, issue/expiry/redeemed/revoked times; one valid token per registration |
@@ -311,6 +312,8 @@ Physical schema and transitions are recorded in the [Operator Account Contract](
 | `managed_lifecycle_operations` | Durable rotation/endpoint/leave operation IDs, state, key versions, signed receipts, audit references; idempotent reconciliation |
 | `managed_request_nonces` | Key ID / purpose / nonce unique, expiry; atomically consumed, persistent replay protection |
 | `registry_audit` | Extend existing audit with actor type/id, action, registration/membership ID, sanitized outcome, correlation ID |
+
+See [Relay Registration Contract](../contracts/RELAY_REGISTRATION_CONTRACT.md) for the E1-D.1 persistence boundary, validation, quotas and pending acceptance. This adds no HTTP route, UI, verification, membership or directory behavior.
 
 Reuse existing `relays` as a directory projection or migrate its role after reviewing foreign keys and all reads. Do not maintain two independent sources of truth. Directory eligibility must join current membership and current verified endpoint, effective trust and per-operation transport capability, never merely `last_seen`. Add schema migration tests on copies of the current SQLite database shape; preserve beta/feedback/moderation, policy, audit and historical rows. No destructive migration or automatic legacy membership promotion.
 
@@ -476,7 +479,7 @@ Do not overload existing `admin_auth.js` with public accounts or reuse legacy HM
 
 ## 15. Delivery plan and acceptance gates
 
-E0–E5 remain the delivery sequence. The owner supplied E0 v0.2 commit `b4f3f57`, E1-A `6db4d17`, v0.3 `dfb69aa`, accepted regression checkpoint `749fe7b`, and E1-B `3f815f9` on `task/relay`. E1-C including Terms style and minimum password eight passed automated and manual acceptance; its Git checkpoint has not been supplied. No public enrollment or production rollout until required gates pass.
+E0–E5 remain the delivery sequence. The owner supplied E0 v0.2 commit `b4f3f57`, E1-A `6db4d17`, v0.3 `dfb69aa`, accepted regression checkpoint `749fe7b`, and E1-B `3f815f9` on `task/relay`. E1-C including Terms style and minimum password eight passed automated and manual acceptance (`2da0f1e`). Documentation reconciliation `f4b7b71` and persistent Development lifecycle `3f68492` were owner-reported committed and pushed. E1-D.1 is a persistence candidate awaiting Docker acceptance. No public enrollment or production rollout until required gates pass.
 
 | Phase | Deliverable | Gate / status |
 |---|---|---|
@@ -484,9 +487,10 @@ E0–E5 remain the delivery sequence. The owner supplied E0 v0.2 commit `b4f3f57
 | E1-A | Operator account foundation | Accepted; 42 reported Docker checks; commit `6db4d17` |
 | Infrastructure / regression | Docker-only tests and legacy fixes | Accepted 21 headless suites at `749fe7b` |
 | E1-B | HTTP authentication and durable quotas | Accepted 22 headless suites; commit `3f815f9` |
-| E1-C | Landing and Operator Portal | Accepted 23 headless suites + one Chromium suite, manual functional/style review; My Relays placeholder only; checkpoint pending |
-| E1-C-DOC | Architecture, contracts and runbooks | This documentation-only checkpoint; review/apply/commit pending |
-| E1-D | Owned registration records and admission foundation | Next; policy transitions, ownership, quotas and bounded pending records; no verification/bundle until later gates |
+| E1-C | Landing and Operator Portal | Accepted 23 headless suites + one Chromium suite, manual functional/style review; My Relays placeholder only; `2da0f1e` |
+| E1-C-DOC | Architecture, contracts and runbooks | Accepted and committed `f4b7b71` |
+| Infrastructure | Persistent Development preview/test lifecycle | Accepted and pushed `3f68492`; stop/start account persistence and test SIGTERM verified; actual reboot not yet tested |
+| E1-D | Owned registration records and admission foundation | In progress: E1-D.1 candidate schema/store/validators/tests; Docker acceptance pending; E1-D.2 API, E1-D.3 UI, E1-D.4 integration/docs pending; no verification/bundle |
 | E1-E | Legacy Admin bundle removal | Pending; verify no global secret export and unrelated Admin behavior |
 | E2 | Identity, signed local authorization, endpoint verifier | A/B distinct keys; all three profiles, declared ports, trusted observed IP, endpoint proof, anti-spam and SSRF tests; no bundle for unverified request |
 | E3 | Bundle issuance and Relay Membership UI/activation | Owner-only signed JSON, preview, binding, single-use redemption, crash-safe activation |
