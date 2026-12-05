@@ -7,14 +7,14 @@
 | Project | PeerMesh (Disaster App) |
 | Task | Task 2 — Managed Relay & Federation Networks |
 | Design workstream | MR-02A — Registry Operator Portal, Relay Verification and Enrollment (proposed name) |
-| Version | 0.3 — revised endpoint and trust architecture |
+| Version | 0.4 — E1-A–E1-C implementation and documentation reconciliation |
 | Date | 2026-12-05 |
-| Status | E0 approved at v0.2; E1-A accepted locally; v0.3 endpoint direction agreed, detailed contracts pending review; not a protocol release |
+| Status | E0/v0.3 agreed; E1-A–E1-C accepted in Development; E1-C Git checkpoint and documentation review pending; no public release |
 | Suggested path | `docs/designs/MANAGED_RELAY_ENROLLMENT_ARCHITECTURE.md` |
 | Source baseline | User-supplied `server(1).zip`, SHA-256 `5ee21c9b50e3d8a189fb8caa71b444ded71b3416f6d35defa0cf4c8c86fa434b` |
 | Related backlog | `docs/backlogs/registry-introduction-and-relay-session-redesign.md` (2026-12-03) |
 
-> This is a working design document. It does not replace the existing Registry, Relay or Federation protocol specifications. EN-01–EN-15 record agreed architecture directions. Exact routes, fields, numerical defaults, module names and workflow details remain proposed until the relevant technical specification and acceptance gates are reviewed. No source or production configuration changes are authorized by this document alone.
+> This is a working design document. It does not replace the existing Registry, Relay or Federation protocol specifications. EN-01–EN-15 record agreed architecture directions. Sections 6, 8, 9, 11 and 15 distinguish accepted account/portal behavior from future enrollment design. Unimplemented routes, fields and numerical defaults remain proposed. The [Operator Account Contract](../contracts/OPERATOR_ACCOUNT_CONTRACT.md) and [Web Design Contract](../contracts/PEERMESH_WEB_DESIGN_CONTRACT.md) record the implemented boundary. No source or production configuration changes are authorized by this document alone.
 
 ## 1. Executive summary
 
@@ -168,17 +168,24 @@ The sequence is normative intent, not a wire-ready protocol. In particular:
 
 The protocol establishes control of the Relay private key and operational control of an endpoint responding with that key at verification time. Local admin authorization is enforced by the genuine Relay implementation; a malicious compatible server can generate its own valid key/proof. This is not remote attestation of source code, physical hosting, operator intent, identity in the civil-law sense, or safety of message content. Multiple real Relays can still be operated by one adversary (Sybil risk); admission, quotas, reputation, isolation and later federation authorization remain necessary.
 
-## 6. API surface (proposed, not existing)
+## 6. API surface — implemented account/portal and proposed enrollment
 
-Names below illustrate responsibilities. Freeze exact methods, canonicalization, error envelopes and schemas in a protocol contract before coding. Use a versioned managed namespace; no fallback to legacy HMAC for these paths. The v2 paths below are provisional, not a decision to reuse or replace a particular existing URL.
+E1-B/E1-C implemented the following routes behind the default-off feature gate. Exact wire contract: [Registry Operator Authentication API](../../server/registry/docs/registry_operator_auth_api.md). All subsequent enrollment and membership routes in this section are proposed. Freeze their exact methods, canonicalization, error envelopes and schemas before coding. Use a versioned managed namespace; no fallback to legacy HMAC for these paths. The v2 paths below are provisional, not a decision to reuse or replace a particular existing URL.
 
 | Method and path | Caller / auth | Function |
 |---|---|---|
-| `GET /` | Public browser | Landing / join instructions |
-| `GET /operator/login`, `/operator/register` | Public browser | Account entry pages |
-| `GET /operator`, `/operator/relays`, `/operator/relays/:id` | Owner session | Portal / owned resources |
-| `POST /operator/api/auth/register`, `/login`, `/logout` | Account-specific controls | Registration and session lifecycle |
-| `POST /operator/api/auth/recover`, `/password`, `/recovery-codes/rotate` | Recovery proof or recent authenticated session + CSRF as applicable | Password recovery/change and recovery code regeneration |
+| `GET /` | Public browser | Implemented landing when enabled; legacy `/admin` redirect when disabled |
+| `GET /operator/login`, `/operator/register`, `/operator/recover` | Anonymous browser | Implemented account entry pages; active session redirects to portal |
+| `GET /operator`, `/operator/relays`, `/operator/account` | Owner session | Implemented protected pages; My Relays is a placeholder |
+| `GET /operator/api/auth/session` | Operator session | Implemented redacted identity, CSRF and expiry |
+| `POST /operator/api/auth/register`, `/login`, `/logout` | Account-specific controls | Implemented registration and session lifecycle |
+| `POST /operator/api/auth/recover`, `/password`, `/recovery-codes/rotate` | Recovery proof or session + CSRF + current password as applicable | Implemented recovery/change/rotation |
+
+Proposed enrollment API (not implemented):
+
+| Method and path | Caller / auth | Function |
+|---|---|---|
+| `GET /operator/relays/:id` | Owner session | Owned Relay detail |
 | `POST /operator/api/registrations` | Owner session + CSRF | Create challenge |
 | `GET /operator/api/registrations/:id` | Owner session | Sanitized status |
 | `POST /operator/api/registrations/:id/bundle` | Owner + CSRF + recent auth | Issue/download JSON; no-store |
@@ -282,13 +289,19 @@ stateDiagram-v2
 
 Registration (temporary) is distinct from membership (durable), connectivity (derived) and endpoint verification state (`pending`, `verified`, `unreachable`, `expired` or equivalent). A heartbeat can be accepted while endpoint eligibility is blocked; IP churn, certificate failure or unreachable endpoint does not itself revoke membership. Membership lifecycle: `awaiting_activation → active ↔ suspended → revoked`; `active → revoked`, `active/suspended → left`; revoked/left are terminal; new membership requires new authorized enrollment. Expired/cancelled unactivated attempts release reservations. A suspended or leave-pending membership occupies the single current slot; local shutdown alone does not establish remote closure. Offline leave is recorded durably and reconciled, with no automatic switch to another Federation. Exact remote closure/recovery rules remain a technical decision. `active` may be offline. Connectivity: `never_seen`, `online`, `stale`, `offline`; thresholds are policy, not authority. Keep terminal audit history and prevent revoked key reuse until explicit recovery review. Define ownership uniqueness/transfer policy before implementation; no silent reassignment by matching URL or display name.
 
-### 8.1 Proposed Registry SQLite logical entities
+### 8.1 Registry SQLite entities — implemented account boundary and proposed enrollment
 
 | Entity | Essential fields and invariants |
 |---|---|
-| `operator_accounts` | ID, normalized username (unique), password hash, account status, timestamps; separate from Registry admin |
-| `operator_sessions` | Session digest, operator FK, expiry, CSRF/session state; revoke on password recovery |
-| `operator_recovery_codes` | Operator FK, code digest, generation, consumed/revoked timestamps; single-use atomic redemption |
+| `operator_accounts` (implemented) | UUID, normalized unique username, password hash, active/suspended, auth version, recovery generation, timestamps |
+| `operator_sessions` (implemented) | Digest PK, owner FK, auth version, created/expiry/revoked timestamps; no stored CSRF token |
+| `operator_recovery_codes` (implemented) | Integer code ID, owner FK, code digest, generation, created/consumed/revoked timestamps; single-use atomic redemption |
+| `operator_rate_limits` (implemented) | Scoped bucket digest PK, expiry, attempts; durable fixed-window admission budgets |
+
+Physical schema and transitions are recorded in the [Operator Account Contract](../contracts/OPERATOR_ACCOUNT_CONTRACT.md). The following logical entities remain proposed:
+
+| Entity | Essential fields and invariants |
+|---|---|
 | `relay_identities` | Stable Relay ID, public key, unique fingerprint, owner ID, key version, status; no private key |
 | `relay_registrations` | ID, owner FK, endpoint, challenge digest, state, bound key, expiry, verification time, attempt counts; conditional uniqueness for active requests |
 | `relay_verification_jobs` | Registration or membership FK, candidate endpoint generation, nonce digest, lease/attempt/expiry, result; bounded queue, no raw response body |
@@ -310,6 +323,8 @@ Proposed `secrets/relay/identity/` under existing protected mount (`/app/admin-s
 ## 9. Security and anti-abuse design
 
 ### 9.1 Registration resource limits (proposed starting values)
+
+The table below concerns future Relay enrollment, not implemented account authentication quotas. E1-B implements durable per-IP/global/username/account fixed-window budgets and bounded KDF; see the exact API contract for current values.
 
 | Control | Initial proposal |
 |---|---|
@@ -356,7 +371,7 @@ Freeze separate purpose/domain tags for authorization, verification request/resp
 
 ### 9.4 Browser/security controls
 
-Separate operator and admin cookies, session namespaces and authorization; Secure, HttpOnly, SameSite, narrowly scoped where feasible. Rotate session IDs on login; CSRF protection + origin validation on every mutation, including bundle issuance, local authorization and activation. Recent reauth for sensitive actions. Passwords use an approved salted password KDF, bounded parameters/concurrency, generic errors and account recovery verification; no shared Admin credentials. Username normalization and password policy are technical decisions. Proposed 10 high-entropy recovery codes are shown once, stored as digests only, consumed atomically, and regenerated only after recent reauthentication; regeneration revokes all old codes. Password reset revokes existing portal sessions, not Relay identities/memberships. No email recovery, no administrator reassignment based only on an account claim; account suspension and membership enforcement remain distinct. Enforce ownership on every resource access, not only list views. Prevent XSS via safe text rendering, CSP, no untrusted HTML, avoid third-party scripts. Audit only safe identifiers/results, not tokens, passwords, raw proofs or bundle content. TLS required; public registration must not expose admin functions or private account metadata.
+Separate operator and admin cookies, session namespaces and authorization; Secure, HttpOnly, SameSite, narrowly scoped where feasible. Rotate session IDs on login; CSRF protection + origin validation on every mutation, including bundle issuance, local authorization and activation. Recent reauth for sensitive actions. Passwords use an approved salted password KDF, bounded parameters/concurrency, generic errors and account recovery verification; no shared Admin credentials. E1-A–E1-C implement normalized ASCII usernames, new passwords 8–128 Unicode code points (maximum 512 UTF-8 bytes), asynchronous bounded scrypt, and 10 high-entropy recovery codes are shown once, stored as digests only, consumed atomically, and regenerated only after recent reauthentication; regeneration revokes all old codes. Password reset revokes existing portal sessions, not Relay identities/memberships. No email recovery, no administrator reassignment based only on an account claim; account suspension and membership enforcement remain distinct. Enforce ownership on every resource access, not only list views. Prevent XSS via safe text rendering, CSP, no untrusted HTML, avoid third-party scripts. Audit only safe identifiers/results, not tokens, passwords, raw proofs or bundle content. Registry control-plane TLS required in production; isolated loopback preview is development-only. Implemented cookie is HttpOnly, SameSite=Strict, Path=/operator, Secure in proxy mode. Mutations require exact Origin and X-Operator-Request; authenticated mutations also require CSRF. Immediate current-password reauthentication is used for password/code rotation; future bundle reauth remains proposed. Public registration must not expose admin functions or private account metadata. Actual proxy and capacity, durable lifecycle audit, and supported account suspension operations remain release gates.
 
 ## 10. Heartbeat, membership and revocation
 
@@ -408,7 +423,7 @@ Controlled rotation, automatic IP reverification, controlled profile/port/domain
 
 ## 11. User interface design
 
-Preserve existing beige/white/monospace visual language and vanilla JS structure. All labels below are proposed; no redesign of unrelated Admin functions.
+Use the accepted [PeerMesh Web Design Contract](../contracts/PEERMESH_WEB_DESIGN_CONTRACT.md): official Terms of Use visual reference, navy/cyan/slate light theme, local system font, native HTML/CSS/JS. E1-C implements landing, account creation/login/recovery, dashboard, settings and My Relays placeholder behind the default-off feature gate. Real Relay registration and records remain future work. Registry and Relay Admin alignment is planned, not implemented; no redesign of unrelated Admin functions.
 
 | Surface | Required behavior |
 |---|---|
@@ -456,21 +471,40 @@ Do not overload existing `admin_auth.js` with public accounts or reuse legacy HM
 3. Build new flow in development behind an explicitly controlled gate. If legacy enrollment endpoints remain temporarily for local compatibility tests, keep them isolated from new identities and directory eligibility. No external operator access to old export. New endpoints must never accept global secrets as fallback.
 4. Cutover requires removal of old UI, API, generator, export tests expecting secrets, and heartbeat auto-enrollment path from managed production; tests must prove old route cannot export. Inventory dependencies on global secrets, rotate/retire them through a separately approved migration after compatibility is resolved; do not rotate blindly. Official Relay is currently reported healthy but un-enrolled; no legacy reconfiguration is necessary before development work.
 5. Preserve operator account DB, membership, key files, `.env`, admin credential, events/cursors and volumes on package update. Test backup and restore of membership DB plus identity/key material separately (Task 1 PostgreSQL dump alone is not a key backup). Encrypt/restrict identity backups; restore only to intended installation and prevent simultaneous cloned identity use. If DB/key mismatch or lost key, disable managed participation, maintain local service health where safe, explicit recovery only.
-6. Production deployment after full relevant integration acceptance: coordinated Registry/Relay protocol versions, reverse proxy routes, Registry TLS and HTTPS-profile TLS, HTTP data-plane security gate, egress controls, secret retirement, pre-update backups, health/readiness and browser acceptance. Exercise outstanding ordinary remote redeployment acceptance from Task 1, with data/key/credential preservation and no automatic destructive rollback. Rollback must not resurrect old global export or revoked membership; restored Registry state requires security reconciliation before allowing managed traffic. Keep a documented forward-fix path.
+6. Operator database restore is a separate security gate: old snapshots can resurrect credentials, sessions and status. Keep Operator access disabled until authoritative reconciliation is implemented and verified; no supported reconciliation utility yet. See [SQLite backup/restore runbook](../../server/registry/docs/registry_sqlite_backup_restore_runbook.md).
+7. Production deployment after full relevant integration acceptance: coordinated Registry/Relay protocol versions, reverse proxy routes, Registry TLS and HTTPS-profile TLS, HTTP data-plane security gate, egress controls, secret retirement, pre-update backups, health/readiness and browser acceptance. Exercise outstanding ordinary remote redeployment acceptance from Task 1, with data/key/credential preservation and no automatic destructive rollback. Rollback must not resurrect old global export or revoked membership; restored Registry state requires security reconciliation before allowing managed traffic. Keep a documented forward-fix path.
 
 ## 15. Delivery plan and acceptance gates
 
-E0–E5 remain the delivery sequence. E0 v0.2 was committed as `b4f3f57` on `task/relay` per owner output; E1-A passed its 42 local checks with the real SQLite driver in Docker. This revision records the revised endpoint architecture without reopening E1-A. Full 21-suite regression remains incomplete (latest supplied run stopped in client abuse reports after Client Access Grant passed); Docker-only testing infrastructure and fixture fixes still require final regression/checkpoint. E1-B is next after baseline regression resolution and document review. No new runtime phase is marked complete by v0.3. Before each phase, freeze its specific technical contracts and test fixtures; no public enrollment or production rollout until required gates pass.
+E0–E5 remain the delivery sequence. The owner supplied E0 v0.2 commit `b4f3f57`, E1-A `6db4d17`, v0.3 `dfb69aa`, accepted regression checkpoint `749fe7b`, and E1-B `3f815f9` on `task/relay`. E1-C including Terms style and minimum password eight passed automated and manual acceptance; its Git checkpoint has not been supplied. No public enrollment or production rollout until required gates pass.
 
-| Phase | Deliverable | Gate |
+| Phase | Deliverable | Gate / status |
 |---|---|---|
-| E0 | Baseline audit and design approval | v0.2 agreed and committed per owner evidence; v0.3 endpoint amendment review before E1-B |
-| E1 | Registry account/portal and schema foundations | Public navigation, isolated username/password auth and recovery codes, ownership/CSRF, durable quotas and bounded registration; no secret export |
+| E0 | Baseline audit and design approval | v0.2 and v0.3 directions agreed; v0.4 documentation reconciliation |
+| E1-A | Operator account foundation | Accepted; 42 reported Docker checks; commit `6db4d17` |
+| Infrastructure / regression | Docker-only tests and legacy fixes | Accepted 21 headless suites at `749fe7b` |
+| E1-B | HTTP authentication and durable quotas | Accepted 22 headless suites; commit `3f815f9` |
+| E1-C | Landing and Operator Portal | Accepted 23 headless suites + one Chromium suite, manual functional/style review; My Relays placeholder only; checkpoint pending |
+| E1-C-DOC | Architecture, contracts and runbooks | This documentation-only checkpoint; review/apply/commit pending |
+| E1-D | Owned registration records and admission foundation | Next; policy transitions, ownership, quotas and bounded pending records; no verification/bundle until later gates |
+| E1-E | Legacy Admin bundle removal | Pending; verify no global secret export and unrelated Admin behavior |
 | E2 | Identity, signed local authorization, endpoint verifier | A/B distinct keys; all three profiles, declared ports, trusted observed IP, endpoint proof, anti-spam and SSRF tests; no bundle for unverified request |
 | E3 | Bundle issuance and Relay Membership UI/activation | Owner-only signed JSON, preview, binding, single-use redemption, crash-safe activation |
 | E4 | Signed heartbeat/directory and controlled lifecycle | No auto-enrollment; active/online eligibility; manual key rotation, DREM atomic endpoint reverification and trust ceilings, suspend/resume/revoke, leave, recovery and Registry key lifecycle tests |
 | E5 | Integrated enrollment acceptance | Full development 1 Registry + 2 Relay flow, negative tests, restart/update/backup safety; old export inaccessible |
 | Later | Client introduction, local sessions, federation, Android, production acceptance, docs | Separate design/implementation gates including protected HTTP sessions, endpoint rediscovery and trust-aware eligibility before enabling production federation |
+
+### Acceptance evidence through E1-C (owner-reported, 2026-12-05)
+
+- E1-A: three crypto tests, four foundation tests, legacy migration/signing/smoke/bundle checks passed in Docker with better-sqlite3 11.10.0, SQLite 3.49.2. Source changes and tests accepted.
+- Baseline: 21 suites passed after correcting cross-component test context, trust-floor, abuse ranking and audit-export fixtures; Client Feedback startup fixture and additive `feedback_type` response correction. Git checkpoints `c5b1b42`, `eb5854f`, `62a6bfc`, `2f2e26a`, `749fe7b`.
+- E1-B: three new groups covering ingress, durable quotas, HTTP lifecycle; full 22-suite regression passed. E1-C: one new portal HTTP group plus separate Chromium account journey. Final owner log after style/password update shows `=== ALL SUPPORTED HEADLESS REGISTRY TEST SUITES PASSED ===` and browser 1/1 PASS. These are 23 headless suites and one browser suite, not the integrated 48-scenario enrollment matrix.
+- Manual owner checklist: ten items explicitly PASS (style, minimum password boundary, code download, login/logout, dashboard, password change, rotation, recovery, navigation/responsiveness); My Relays marked NOT VERIFIED with screenshot showing intended placeholder. Placeholder accepted within E1-C scope; no Relay listing functionality verified.
+- Acceptance does not establish actual HTTPS reverse proxy, production capacity, complete accessibility, production preflight, Relay/Android integration or safe credential restore. A26 account portion and A25 account journey exercised; remaining integrated scenarios are not marked passed by these results.
+
+### Definition of Done — each subsequent milestone
+
+Review architecture and precise contract before implementation; run applicable Docker-only tests and manual UI/operational acceptance; reconcile architecture, contracts, runbooks and evidence before closing; record explicit blockers, deferred release gates and Git checkpoint. Do not promote planned behavior to implemented status or silently change architecture decisions. Keep documentation-only changes separate where practicable. Owner review is required for revised design or policy, not merely for passing tests.
 
 ### 15.1 Acceptance matrix
 
@@ -553,17 +587,17 @@ All 15 architecture directions were agreed at v0.2; the owner subsequently revis
 
 | Checkpoint | Scope |
 |---|---|
-| Before E1-B / E1-D | Resolve remaining regression and checkpoint; cookie/session and CSRF contract, trusted ingress, admission transitions, schema migrations, quota persistence, API/UI routes; review endpoint profile UI/registration model and trust naming |
+| Before E1-D | Close E1-C documentation checkpoint; review admission transitions, ownership/schema, quota and pending-row bounds, registration API/UI and endpoint profile/trust naming; existing account/HTTP contracts recorded |
 | Before E2 | Key encoding, identity initialization, signed transcript format and vectors, challenge state and TTL, development trust bootstrap, trusted ingress/IP discovery, DNS/egress and custom port policy, HTTP signed proof, IP TLS verification, bounded verification |
 | Before E3 | Bundle canonicalization/schema, activation token validity vs verification freshness, single-membership constraints, receipt and crash recovery, protected persistence |
 | Before E4 | Heartbeat payload/nonce ledger, availability thresholds, DREM candidate generations, freshness/retry, trust ceiling and legacy rank mapping, rotation/leave/recovery/endpoint operations, Registry key transitions, revocation semantics |
 | Before E5 | Full integrated acceptance, backup consistency, legacy migration and regression, operational tests |
 | Later Task 2 | Client and peer session protocols, secure HTTP channel gate, identity-bound endpoint rediscovery, Android compatibility, revocation freshness/offline limits, production acceptance, network documentation |
 
-No numerical parameter in section 9 is an owner-approved production default. In particular, earlier discussion used different availability thresholds; retain v0.1 illustrative 3/10 missed intervals for review, not a finalized value. Activation token lifetime is a maximum and cannot override verification freshness. The proposed offline-leave closure gate, dual-channel rotation authorization, and development test-key pinning are conservative design details for review, not new owner-approved decisions.
+Future enrollment numerical parameters in section 9 are not owner-approved production defaults; implemented account limits are recorded separately and remain subject to production capacity testing. In particular, earlier discussion used different availability thresholds; retain v0.1 illustrative 3/10 missed intervals for review, not a finalized value. Activation token lifetime is a maximum and cannot override verification freshness. The proposed offline-leave closure gate, dual-channel rotation authorization, and development test-key pinning are conservative design details for review, not new owner-approved decisions.
 
 ## 17. Limitations and evidence status
 
-v0.3 reopens the exact v0.2 document and checks the original server archive hash and existing trust enum/rank consumers. The owner supplied v0.2 commit output and E1-A Docker test output; those are reported evidence, not a fresh Git or runtime inspection. The archive predates E1-A, not the latest working tree. Secure as a display label for `verified`, trust assignment/promotion rules, port policy, inbound discovery edge cases, endpoint generations, certificate tooling and secure HTTP protocol are proposed technical details. No ACME integration or certificate provider guarantee is implied. No application code, production configuration, legacy fixture or test runner is changed by this document amendment. The unresolved client-abuse-report regression is a separate baseline issue and not diagnosed here.
+v0.4 reconciles the exact v0.3 document with a reconstruction from the original server archive (SHA-256 rechecked) plus all eleven accepted/applied E1-A–E1-C and regression/testing patches, and owner-supplied Docker logs and manual checklist. This is not a fresh Git checkout of the owner's machine. No new runtime testing or production inspection was performed during this documentation-only revision. The E1-C commit ID and actual repository equivalence remain unverified. No code/configuration changes are authorized.
 
-The original source audit is based on the supplied server archive and prior owner discussion; no direct Git commit verification, live VPS requests, Android audit or runtime testing was performed for this document revision. It does not assert that public enrollment, new signatures or any new API exists. Exact schema, cryptographic wire encoding, username/password/recovery-code implementation, endpoint normalization library, egress deployment, membership policy and backup procedures require implementation review. Security properties are conditional on correct implementation and tests, not guaranteed by a diagram. Task 1's live ordinary remote update and full disaster recovery remain unverified as previously recorded. The public project remains research/experimental. The archive SHA-256 was rechecked during v0.3 reconciliation; the actual repository copy and source commit equivalence remain unverified. No new runtime tests were executed. Do not treat this document as an invitation to register public production Relays before acceptance.
+The account and portal boundaries described as implemented were accepted in isolated Development. Legacy Admin export and heartbeat remain until cutover; full enrollment, Relay identity, DREM, secure HTTP sessions, trust ceiling enforcement, production proxy/capacity, durable lifecycle audit and restore reconciliation tooling remain open. Secure is a display label for existing `verified`, not an enum migration. Custom port policy, ingress/egress proof, candidate generations and certificate tooling remain proposed; no ACME integration is implied. Task 1 ordinary live remote update and full disaster recovery remain unverified as previously recorded. Existing network protocol documents remain unchanged until relevant implementation and acceptance. Docker-only development testing is accepted; standalone packaging still has a host Node dependency to audit separately. Project remains research/experimental, source only; no public APK or production enrollment authorization.

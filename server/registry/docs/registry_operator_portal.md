@@ -46,8 +46,7 @@ regression does not require Chromium. The browser command uses `--no-sandbox`
 only for disposable isolated test data, no external network, no mounts, no
 published ports, read-only root, non-root UID, dropped caps and no-new-privileges.
 Never use this browser image or flags for production or general browsing.
-Actual HTTPS proxy/certificate/cookie behavior, production capacity, manual
-visual accessibility review and integrated release checks remain outstanding.
+Final E1-C owner acceptance passed 23 headless suites, one Chromium suite and manual style/account review, including the intended My Relays placeholder. No actual Relay records are verified. Actual HTTPS proxy/certificate/cookie behavior, production capacity, full accessibility audit and integrated release checks remain outstanding. See [Portal runbook](registry_operator_portal_runbook.md) for the manual preview and account operations.
 Do not enable the feature publicly until the integrated release gate.
 
 ## Visual foundation — official website Terms of Use
@@ -64,3 +63,5 @@ Keep the existing Portal layout and account flows. This is a styling-only
 change; Registry Admin and Relay Admin are intentionally unchanged. Use the
 same semantic token names as the starting point for their future alignment,
 then extract a shared stylesheet when its packaging scope is agreed.
+
+Project-level PeerMesh Web Design Contract records the accepted tokens and future Admin alignment scope.

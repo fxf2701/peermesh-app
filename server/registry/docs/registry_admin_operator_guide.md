@@ -17,6 +17,8 @@ They do not operate relay message transport.
 
 This guide is for production Registry operations only.
 
+Terminology: the Registry Administrator in this guide is not the Relay Operator Account introduced in E1-A–E1-C. Operator accounts have separate credentials, cookies, recovery codes and access boundary. They cannot administer Registry or enroll a Relay yet. The public feature remains default-off. See [Operator Portal runbook](registry_operator_portal_runbook.md) for the implemented Development workflow. Individual account suspend/resume exists only as internal store operations; no supported Admin UI/API/CLI yet. Existing Admin bundle export remains legacy behavior pending E1-E/cutover; never expose it to new operators. Admin visual alignment is future work.
+
 If this is the first file you opened in this folder, read `README.md` in the same folder first.
 
 Production runtime/layout:

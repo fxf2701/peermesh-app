@@ -1,7 +1,7 @@
 # Registry Operator Authentication API (E1-B)
 
-Development implementation for the Managed Relay Enrollment architecture v0.3.
-This is not a public production rollout. The Operator Portal UI, Relay enrollment,
+Accepted Development implementation for Managed Relay Enrollment (architecture v0.4).
+This is not a public production rollout. E1-C Portal is implemented; Relay enrollment,
 legacy bundle removal, signed endpoint proof, and DREM are separate milestones.
 Do not enable the new API on the public Registry before the integrated release gate.
 
@@ -117,4 +117,4 @@ From `server/registry`: `./test.sh test:operator-http`, then `./test.sh --all`.
 This adds a 22nd headless suite without changing `--e1a`. The test uses temporary
 SQLite databases, test credentials, and a loopback Registry subprocess. Synthetic
 proxy headers test the application boundary; no real certificate/NGINX/production
-host is used. Browser cookie behavior and UI remain E1-C/release-gate tests.
+host is used. E1-C Chromium and manual UI acceptance passed in local loopback mode; real HTTPS proxy/cookie behavior and production capacity remain release gates. See [Portal runbook](registry_operator_portal_runbook.md). Account schema and lifecycle are recorded in the project-level Operator Account Contract; this document remains the standalone wire reference.

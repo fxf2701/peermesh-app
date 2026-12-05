@@ -6,7 +6,7 @@
 
 ## 1. Production operating model
 
-Registry runs independently of Relay. Docker and Docker Compose run on the VPS; Node.js/npm are **not required on the VPS host**. Node.js is required on the Development machine for standalone packaging. The runtime and administrative Node.js utilities execute inside Docker.
+Registry runs independently of Relay. Docker and Docker Compose run on the VPS; Node.js/npm are **not required on the VPS host**. Node.js is required on the Development machine for standalone packaging. The runtime and administrative Node.js utilities execute inside Docker. Development server tests and preview now use Docker-only workflows ([testing](registry_docker_testing.md), [Portal runbook](registry_operator_portal_runbook.md)). Standalone packaging still invokes host Node in `tools/package-standalone.sh`; converting that legacy step is outstanding, not part of E1-C. Do not remove the packaging prerequisite until that work is accepted.
 
 | Role / component | Production setting |
 | --- | --- |
@@ -434,3 +434,7 @@ Acceptance boundaries: fresh installation with the corrected build flow has not 
 - [Policy Rollback Runbook](registry_policy_rollback_runbook.md)
 
 Implementation references in the source checkout: `deploy.sh`, `start.sh`, `stop.sh`, `tools/package-standalone.sh`, `tools/setup-production.sh`, `tools/provision-production.sh`, `tools/production-node.sh`, `scripts/production-preflight.js`, `Dockerfile`, `docker-compose.yml` and `.env.example` under `server/registry/`.
+
+## Managed Operator Portal — development-only release hold (E1-C)
+
+Keep `REGISTRY_OPERATOR_API_ENABLED=0` (default) on the public Registry. Existing production deployment and Admin access remain unchanged. The accepted local Portal is not an approved production service. Read the [Operator Portal runbook](registry_operator_portal_runbook.md) for feature-gate behavior and preview. Before enabling, complete actual HTTPS reverse-proxy and trusted ingress validation, load/abuse testing, account lifecycle audit, supported account incident/recovery workflow and SQLite restore reconciliation, plus integrated enrollment and legacy export retirement. No production environment changes or preflight certification are made by this documentation checkpoint.

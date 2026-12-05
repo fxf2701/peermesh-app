@@ -25,6 +25,17 @@ Production runtime files (paths relative to the deployed PeerMesh application di
 * password management: `server/registry/tools/production-node.sh` (`reset` / `recover`)
 * Admin credential: `/opt/peermesh/secrets/registry-admin-credentials.json`
 
+## Managed enrollment development (E1-A–E1-C)
+
+The new Operator Account/Portal is accepted in Development only, with the feature gate default off. Relay enrollment and legacy bundle removal remain pending. Do not enable the public feature yet. Registry Administrator and prospective Relay Operator are separate identities.
+
+- [Operator Authentication API](registry_operator_auth_api.md) — implemented wire/security contract
+- [Operator Portal guide](registry_operator_portal.md) — implemented routes, UI and security
+- [Operator Portal runbook](registry_operator_portal_runbook.md) — local preview, account operations, release and recovery hold
+- [Docker-only tests](registry_docker_testing.md) — headless and Chromium acceptance
+
+Project-level design and contracts live in `docs/designs/` and `docs/contracts/` in the full checkout, not a prerequisite for reading standalone runbooks.
+
 Use this folder for:
 
 * daily Registry operations

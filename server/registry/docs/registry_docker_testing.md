@@ -13,6 +13,7 @@ From `server/registry/`:
 ./test.sh --check
 ./test.sh --list
 ./test.sh --all
+./test.sh --operator-browser
 ```
 
 The runner builds `peermesh-registry:dev-test-base` using the existing
@@ -38,8 +39,9 @@ A failing build or test stops the runner and propagates its exit status.
 
 `--e1a` runs the six E1-A acceptance suites. `--all` runs the explicit allowlist
 of headless npm suites (including cross-component heartbeat compatibility);
-it does not include browser automation or production preflight tests requiring
-a different harness. `--list` shows the allowlist.
+it contains 23 suites at E1-C; it does not include browser automation or production preflight tests requiring a different harness. `--list` shows the allowlist.
+
+`--operator-browser` builds `peermesh-registry:dev-test-browser` from `Dockerfile.browser` and runs the Chromium account journey separately, with no external network, no mounts or published ports, read-only root, non-root runtime, dropped capabilities and no-new-privileges. Chromium uses `--no-sandbox` only inside this disposable test harness; never use it for general browsing or production. `--all` and `--operator-browser` both rebuild current source. Owner final E1-C run passed both commands. For interactive local testing see [Portal runbook](registry_operator_portal_runbook.md); its host-network exception is not part of automated tests.
 Update it when new isolated suites are added, or legacy suites are removed.
 
 The Production Dockerfile and deployment scripts are unchanged. Without an
