@@ -14,10 +14,19 @@ const { createClientFeedbackManager } = require("./client_feedback");
 const { createClientModerationReportManager } = require("./client_moderation_reports");
 const { createClientBetaProgramManager, normalizeBetaProgramConfig } = require("./client_beta_program");
 
+const { createOperatorStore } = require("./operator_store");
+const { createOperatorAuth } = require("./operator_auth");
+const { createOperatorRateLimits } = require("./operator_rate_limits");
+const { loadOperatorHttpConfig } = require("./operator_http_security");
+const { createOperatorHttp } = require("./operator_http");
+const operatorConfig = loadOperatorHttpConfig();
 const config = loadConfig();
 const db = openDatabase(config.dbPath);
 const store = createRegistryStore(db);
 const adminAuth = createRegistryAdminAuth(config);
+const operatorStore = createOperatorStore(db);
+const operatorLimits = createOperatorRateLimits(db);
+const operatorHttp = createOperatorHttp({ config: operatorConfig, auth: createOperatorAuth(operatorStore), limits: operatorLimits });
 const federationSessions = createFederationSessionManager({ config, store });
 const clientAccessGrants = createClientAccessGrantManager({ config, store });
 const clientAbuseReports = createClientAbuseReportManager({ config, store });
@@ -1643,10 +1652,16 @@ async function handleRegistryAdmin(req, res, path, url) {
 async function handleRequest(req, res) {
   const requestId = randomUUID();
   const startedAt = Date.now();
-  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-  const path = normalizeAdminPath(url.pathname);
-
   res.setHeader("X-Request-Id", requestId);
+  let url;
+  try {
+    // Routing and signed path checks must not depend on an untrusted Host header.
+    url = new URL(req.url, "http://localhost");
+  } catch {
+    res.setHeader("Connection", "close");
+    return sendJson(res, 400, { error: { code: "invalid_request_target", message: "Invalid request target." } });
+  }
+  const path = normalizeAdminPath(url.pathname);
 
   try {
     if (req.method === "GET" && path === "/") {
@@ -1667,6 +1682,8 @@ async function handleRequest(req, res) {
       res.end();
       return;
     }
+
+    if (await operatorHttp(req, res, url.pathname)) return;
 
     const adminHandled = await handleRegistryAdmin(req, res, path, url);
     if (adminHandled || path.startsWith("/admin") || url.pathname.startsWith("/registry/admin")) return;
@@ -2016,6 +2033,8 @@ const cleanupTimer = setInterval(() => {
   try {
     const now = nowEpochSeconds();
     store.cleanup(now, config.activeTtlSeconds * 4, config.nonceTtlSeconds);
+    operatorStore.prune(now);
+    operatorLimits.prune(now);
   } catch (err) {
     log("warn", "cleanup_failed", { error: String(err) });
   }

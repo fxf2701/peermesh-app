@@ -32,6 +32,7 @@ ALL_SUITES=(
     test:admin-feedback
     test:audit-export
     test:trust-history
+    test:operator-http
 )
 
 usage() {
