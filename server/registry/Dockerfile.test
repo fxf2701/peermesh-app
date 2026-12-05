@@ -1,0 +1,15 @@
+# Built by test.sh from the current Registry Dockerfile, using a test-only tag.
+ARG REGISTRY_TEST_BASE=peermesh-registry:dev-test-base
+FROM ${REGISTRY_TEST_BASE}
+
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Only the two source modules needed by the cross-component heartbeat test.
+# /app/scripts/../../relay/src resolves to /relay/src.
+COPY relay-src/ /relay/src/
+
+ENV NODE_ENV=test
+USER 20001:20001
