@@ -7,9 +7,9 @@
 | Project | PeerMesh (Disaster App) |
 | Task | Task 2 — Managed Relay & Federation Networks |
 | Design workstream | MR-02A — Registry Operator Portal, Relay Verification and Enrollment (proposed name) |
-| Version | 0.2 — architecture decisions agreed |
+| Version | 0.3 — revised endpoint and trust architecture |
 | Date | 2026-12-05 |
-| Status | Architecture directions agreed; E0 final document/baseline review pending; not a protocol release |
+| Status | E0 approved at v0.2; E1-A accepted locally; v0.3 endpoint direction agreed, detailed contracts pending review; not a protocol release |
 | Suggested path | `docs/designs/MANAGED_RELAY_ENROLLMENT_ARCHITECTURE.md` |
 | Source baseline | User-supplied `server(1).zip`, SHA-256 `5ee21c9b50e3d8a189fb8caa71b444ded71b3416f6d35defa0cf4c8c86fa434b` |
 | Related backlog | `docs/backlogs/registry-introduction-and-relay-session-redesign.md` (2026-12-03) |
@@ -20,7 +20,7 @@
 
 PeerMesh separates installation from participation in a managed Federation Network. A freshly installed Relay is not a member. A Relay operator must be able to register through a public Registry Operator Portal, prove control of a reachable Relay, obtain a Relay-specific JSON Onboarding Bundle, and import that bundle through the Relay Admin console. Registry administrators administer membership and abuse policy but must not generate or download onboarding secrets for operators.
 
-The fundamental change is from shared-secret, heartbeat-driven registration to explicit, identity-bound enrollment. Registry verifies both local operator authorization and possession of a Relay identity key at the advertised public endpoint before issuing a bundle. Only successful activation creates an active membership. Heartbeat updates availability of an existing membership; it cannot create a member, replace its identity key, or approve a new endpoint.
+The fundamental change is from shared-secret, heartbeat-driven registration to explicit, identity-bound enrollment. Registry verifies both local operator authorization and possession of a Relay identity key at the advertised public endpoint before issuing a bundle. Only successful activation creates an active membership. Heartbeat updates availability of an existing membership and detects candidate public IP changes; it cannot create a member, replace its identity key, or approve a new endpoint. Dynamic Relay Endpoint Management (DREM) verifies changes before publishing them, preserving identity and membership. Public HTTP and IP-based HTTPS are supported alongside recommended domain-based HTTPS; transport eligibility and trust are independent of membership.
 
 This workstream establishes the control-plane foundation for the later Client Introduction, Relay-local Client Sessions and Relay-to-Relay Federation workstreams. It does not attempt to finish those protocols here.
 
@@ -38,13 +38,13 @@ This workstream establishes the control-plane foundation for the later Client In
 - Do not distribute Registry-wide signing/authentication secrets to third-party Relay operators.
 - Update existing network documentation after the corresponding implementation and acceptance; use this separate working design meanwhile.
 
-### 2.2 Additional agreed architecture constraints (v0.2)
+### 2.2 Additional agreed architecture constraints (v0.3)
 
 - EN-05/06: Relay-generated Ed25519 identity; operator accounts use username/password and single-use recovery codes, with no mandatory email or external mail service.
 - EN-07/08: Configurable admission (`open` default, `approval_required`, `closed`); one managed Federation only per Relay installation. No multi-federation runtime or expansion abstraction in scope.
 - EN-09/10: Registry-signed JSON and one-time identity-bound activation token; protected filesystem keys, PostgreSQL Relay dynamic state, SQLite Registry state.
-- EN-11/12: Native multi-layer anti-abuse controls without CAPTCHA integration; strict public HTTPS production endpoints, explicit isolated development allowlist.
-- EN-13/14: Direct Ed25519 signed heartbeat, update-only; controlled manual credential and membership lifecycle including endpoint reverification and backup recovery. Lost/compromised keys require revocation and new enrollment, not portal-only key replacement.
+- EN-11/12: Native multi-layer anti-abuse controls without CAPTCHA integration; three production endpoint profiles (public IP + HTTP, public IP + HTTPS, domain + HTTPS), ordered endpoint trust ceilings, explicit isolated development allowlist. Registry control-plane HTTPS remains mandatory in production.
+- EN-13/14: Direct Ed25519 signed heartbeat, update-only for availability and endpoint observations; automatic public IP reverification, controlled manual profile/port/key changes and membership lifecycle including backup recovery. Lost/compromised keys require revocation and new enrollment, not portal-only key replacement.
 
 ### 2.3 In scope for this design
 
@@ -52,7 +52,7 @@ Operator account boundary; public portal; Relay identity; challenge issuance; lo
 
 ### 2.4 Non-goals
 
-No new mobile build, full client admission protocol, final relay-to-relay peer protocol, federation group authorization redesign, content encryption changes, message replication redesign, Independent Relay networking, multi-Registry federation or multi-federation abstractions, scheduled automatic key rotation, advanced ownership recovery, CAPTCHA or external anti-bot integrations, email verification or mail recovery infrastructure, hosting-dependent trust policy, public APK distribution, or changes to production credentials at this stage. Existing backup/restore procedures remain in effect; identity recovery introduces additional requirements rather than redefining Task 1 as complete disaster recovery.
+No new mobile build, full client admission protocol, final relay-to-relay peer protocol, federation group authorization redesign, content encryption changes, message replication redesign, Independent Relay networking, multi-Registry federation or multi-federation abstractions, scheduled automatic key rotation, advanced ownership recovery, CAPTCHA or external anti-bot integrations, email verification or mail recovery infrastructure, trust based solely on hosting provider, mandatory domain or static IP, built-in certificate authority/ACME automation, native NAT traversal or tunnel gateways, public APK distribution, or changes to production credentials at this stage. Existing backup/restore procedures remain in effect; identity recovery introduces additional requirements rather than redefining Task 1 as complete disaster recovery.
 
 ## 3. Baseline audit and gap analysis
 
@@ -72,6 +72,8 @@ The archive was inspected as source, not executed. Only selected source/configur
 | B-10 | `relay/src/config.js`, `.env.example`; `relay/src/registry_session_client.js`, `federation.js`, `federation_push.js` | Old Registry integration flags and session mechanisms coexist with local federation code. New membership must not silently enable legacy grants or global-secret federation. Explicit protocol transition required. |
 | B-11 | `relay/src/routes_admin.js`, `requireSession`; `relay/src/admin_auth.js` | Local admin session and file-backed admin credentials exist. New mutation routes need explicit CSRF/origin protection and recent reauthentication; do not assume Registry Admin CSRF implementation automatically covers Relay Admin. |
 
+The baseline already uses three trust values: `community`, `verified`, `trusted` (`registry/src/client_access_grants.js` and `federation_sessions.js`, `TRUST_RANK`; `index.js` policy/admin validation; `db.js` policy defaults and metrics; `src/public/admin-registry/assets/registry_admin.js` trust controls). Proposed compatibility mapping retains these wire/storage values, with Secure as a display label for `verified`. Do not add a fourth rank or silently reinterpret legacy grants, membership or trust history. Audit all readers/writers, including Android, abuse-driven demotion, metrics and policy defaults before cutover.
+
 Existing Registry and Relay package scripts include `test:admin-onboarding-bundle`, `test:signed-heartbeat-compat`, client-grant/session, federation and production regression tests. These are useful migration evidence, not evidence that the new design is implemented or tested.
 
 ## 4. Architecture and trust boundaries
@@ -84,7 +86,7 @@ flowchart LR
   P --> E[Registration and enrollment service]
   M --> E
   E --> D[(Registry SQLite)]
-  E -->|Bounded HTTPS verification| R[Relay enrollment endpoint]
+  E -->|Bounded signed endpoint verification (HTTP or HTTPS)| R[Relay enrollment endpoint]
   A --> L[Relay membership service]
   L -->|Signed authorization / activation / heartbeat| E
   R --> L
@@ -103,7 +105,7 @@ flowchart LR
 | Registry administrator | Review, suspend, revoke and inspect audit records. No operator bundle or private-key export. |
 | Client and peer Relay | No access to operator/admin endpoints. Later protocols consume verified membership, not registration requests. |
 
-Transport uses authenticated HTTPS in production. Trust anchors are established independently of untrusted bundle contents. Registry TLS identity, Registry application signing key, Relay identity, browser account credentials, and future Client/peer session credentials are distinct. A compromised operator account alone cannot activate a new identity without local authorization; compromise of the Relay private key enables impersonation of that Relay until revoked, not of other Relays. Registry compromise remains a control-plane trust failure; cryptographic isolation does not eliminate that risk.
+Registry browser and Relay-to-Registry control-plane transport uses authenticated HTTPS in production. Public Relay endpoint verification may use HTTP or HTTPS as specified in section 9.2; HTTP carries only signed, purpose-specific non-secret challenge messages. HTTP data-plane use requires separate authenticated confidential session design and acceptance (section 12). Trust anchors are established independently of untrusted bundle contents. Registry TLS identity, Registry application signing key, Relay identity, browser account credentials, and future Client/peer session credentials are distinct. A compromised operator account alone cannot activate a new identity without local authorization; compromise of the Relay private key enables impersonation of that Relay until revoked, not of other Relays. Registry compromise remains a control-plane trust failure; cryptographic isolation does not eliminate that risk.
 
 ## 5. Enrollment protocol
 
@@ -115,7 +117,7 @@ Use explicit administrator authorization, two distinct random challenges (regist
 
 ### 5.2 Prerequisites
 
-Relay installation is healthy and public HTTPS endpoint routes to that Relay; local admin credentials are available. Production Registry has a configured canonical public HTTPS origin and signing key, not a URL inferred from arbitrary request Host headers. Operator has authenticated portal account. Accounts use username + password + single-use recovery codes (EN-06); no email, phone, mail provider or external identity service required. Account creation, login and recovery are independently bounded. No KYC, real-name requirement or proof of legal identity is implied.
+Relay installation is healthy and a supported public endpoint profile routes to that Relay (section 9.2); local admin credentials are available. Production Registry has a configured canonical public HTTPS origin and signing key, not a URL inferred from arbitrary request Host headers. Operator has authenticated portal account. Accounts use username + password + single-use recovery codes (EN-06); no email, phone, mail provider or external identity service required. Account creation, login and recovery are independently bounded. No KYC, real-name requirement or proof of legal identity is implied.
 
 ### 5.3 End-to-end sequence
 
@@ -126,7 +128,7 @@ sequenceDiagram
   participant G as Registry Enrollment
   participant A as Relay Admin
   participant R as Target Relay
-  O->>P: Sign in, enter name and public endpoint
+  O->>P: Sign in, enter name and endpoint profile / port / domain
   P->>G: Create bounded registration request
   G-->>P: Registration ID and challenge, expires_at
   O->>A: Enter Registry origin and registration challenge
@@ -153,13 +155,13 @@ sequenceDiagram
 
 The sequence is normative intent, not a wire-ready protocol. In particular:
 
-1. **Create request:** Registry enforces account/session/CSRF, quota, syntactic URL validation and duplicate pending checks. Create a temporary row; no external network probe, directory entry, active membership, or long-lived credential yet. Generate a CSPRNG challenge of at least 128 bits, store only its hash, bind it to account/request/endpoint/expiry. Return it only to the authenticated owner. Use a copyable high-entropy value, not a short guessable PIN.
-2. **Local authorization:** Operator enters Registry origin and challenge in Relay Admin. Relay resolves the explicitly selected Registry over validated HTTPS with outbound restrictions (isolated development exceptions and independently provisioned trust per section 9.2). Fetch authoritative registration context using a bounded, rate-limited challenge lookup. Display Registry identity, requested endpoint, requesting account handle or non-sensitive account identifier and expiry before explicit confirmation. Do not send Relay Admin password, session cookie or private key to Registry. Require recent local reauthentication and CSRF/origin checks. Generate identity once if absent; never overwrite existing private key. Store pending authorization locally before sending proof.
-3. **Signed authorization:** Relay signs a purpose-specific message binding registry ID, federation ID, registration ID, operator ID, normalized endpoint, local Relay ID, key fingerprint, challenge, issued-at and expiry. Registry validates registration state and signature using submitted key, atomically binds the key to the request, and consumes challenge for authorization. Duplicate submissions are idempotent only for identical proof and context. A proof is not enough by itself to grant membership.
-4. **Endpoint verification:** Registry starts a bounded job only after authorization is accepted. It sends a separate random nonce to the normalized, verified DNS destination at a fixed protocol path. Relay responds only if it has a matching unexpired local authorization and can authenticate the requesting Registry; verify challenge signature with the Registry key pinned during local authorization. It signs the endpoint verification transcript with its local key. Registry compares nonce, context, public key, endpoint and protocol version and checks policy/uniqueness. Consume verification nonce on success; never sign arbitrary caller-controlled bytes. Reject mismatched context and expire stale jobs. Retry with a fresh probe nonce within the same registration TTL, not with a fresh registration automatically.
+1. **Create request:** Registry enforces account/session/CSRF, quota, syntactic URL validation and duplicate pending checks. Create a temporary row; no external network probe, directory entry, active membership, or long-lived credential yet. Generate a CSPRNG challenge of at least 128 bits, store only its hash, bind it to account/request/endpoint profile (domain or IP mode, scheme and declared public port)/expiry. For dynamic IP, the concrete candidate address is bound at signed authorization; no arbitrary user-entered IP probe. Return it only to the authenticated owner. Use a copyable high-entropy value, not a short guessable PIN.
+2. **Local authorization:** Operator enters Registry origin and challenge in Relay Admin. Relay resolves the explicitly selected Registry over validated HTTPS with outbound restrictions (isolated development exceptions and independently provisioned trust per section 9.2). Fetch authoritative registration context using a bounded, rate-limited challenge lookup. Display Registry identity, requested endpoint profile and declared public port/domain, requesting account handle or non-sensitive account identifier and expiry before explicit confirmation. Do not send Relay Admin password, session cookie or private key to Registry. Require recent local reauthentication and CSRF/origin checks. Generate identity once if absent; never overwrite existing private key. Store pending authorization locally before sending proof.
+3. **Signed authorization:** Relay signs a purpose-specific message binding registry ID, federation ID, registration ID, operator ID, normalized endpoint profile and declared public port/domain, local Relay ID, key fingerprint, challenge, issued-at and expiry. Registry validates registration state and signature using submitted key, atomically binds the key and candidate endpoint to the request, and consumes challenge for authorization. In dynamic IP mode derive candidate IP from the authenticated request connection/trusted ingress, not an unchecked IP field or forwarded header. A separate static address or multi-homed override is not part of automatic discovery and needs explicit verified policy. Duplicate submissions are idempotent only for identical proof and context. A proof is not enough by itself to grant membership.
+4. **Endpoint verification:** Registry starts a bounded job only after authorization is accepted. It sends a separate random nonce to the normalized public candidate destination (IP literal or DNS-resolved domain) at a fixed protocol path. Relay responds only if it has a matching unexpired local authorization and can authenticate the requesting Registry; verify challenge signature with the Registry key pinned during local authorization. It signs the endpoint verification transcript with its local key. Registry compares nonce, context, public key, endpoint and protocol version and checks policy/uniqueness. Consume verification nonce on success; never sign arbitrary caller-controlled bytes. Reject mismatched context and expire stale jobs. Retry with a fresh probe nonce within the same registration TTL, not with a fresh registration automatically.
 5. **Issue bundle:** Only the authenticated registration owner can issue/download after verification and admission. Manual approval never bypasses verification; recheck current admission and verification freshness at issuance and activation. A successful verification is not yet active membership. Reissue invalidates earlier unredeemed activation tokens atomically; rate limit and audit issuance. A fresh verification is required if endpoint, key, owner or verification TTL changes. Do not allow an admin to download on behalf of operator.
 6. **Import:** Parse JSON with strict size and schema limits. Verify signature against independently pinned Registry key; confirm local key/Relay ID, registration, intended endpoint, federation, expiration and activation context. A preview must not mutate active membership, consume token or make arbitrary network calls. Explicit confirmation begins activation; reject a different active membership unless an approved leave/re-enrollment workflow was completed.
-7. **Activate:** Relay stores a durable activation intent before request. Registry validates a fresh signed activation proof and token hash, current registration state, endpoint binding, verification freshness and uniqueness. If verification became stale, require a new verified request (no silent endpoint substitution). Transactionally redeem token, set membership active and store an activation receipt. Respond with signed receipt and policy version. Relay verifies receipt, persists it and only then starts managed heartbeat. The first successful heartbeat marks the Relay online/eligible; membership alone does not establish availability.
+7. **Activate:** Relay stores a durable activation intent before request. Registry validates a fresh signed activation proof and token hash, current registration state, endpoint binding, verification freshness and uniqueness. If verification became stale, require a new verified request (no silent endpoint substitution). Transactionally redeem token, set membership active and store an activation receipt. Respond with signed receipt and policy version. Relay verifies receipt, persists it and only then starts managed heartbeat. The first successful heartbeat marks the Relay online; eligibility additionally requires current verified endpoint, trust/capability policy and approved transport/session security. Membership alone does not establish availability or permission to carry sensitive traffic.
 8. **Recover:** If activation committed at Registry but response was lost, Relay can retrieve the same receipt using authenticated key proof and activation idempotency ID. A different key, token or registration cannot reuse that receipt. Recovery does not reactivate a suspended/revoked membership. No raw token needs to be retained once receipt is saved. Crash recovery reconciles pending local state with Registry; never issue a second active member for the same Relay.
 
 ### 5.4 Endpoint and identity verification guarantees
@@ -186,7 +188,7 @@ Names below illustrate responsibilities. Freeze exact methods, canonicalization,
 | `POST /v2/relay/enrollment/verify` | Registry signature + matching local authorization | Fixed-path endpoint challenge |
 | `POST /v2/registry/enrollment/activate` | Token + signed Relay proof | Redeem and return membership receipt |
 | `POST /v2/registry/enrollment/receipt` | Signed Relay proof | Recover activation outcome |
-| `POST /v2/registry/relays/heartbeat` | Enrolled Relay signature | Availability update only |
+| `POST /v2/registry/relays/heartbeat` | Enrolled Relay signature | Availability and candidate endpoint observation; never direct endpoint commit |
 | `GET /admin/api/membership` (Relay) | Local admin | Redacted membership summary |
 | `POST /admin/api/membership/authorize` (Relay) | Local admin + CSRF/re-auth | Explicit registration authorization |
 | `POST /admin/api/membership/bundle/validate` (Relay) | Local admin | Bounded preview, no state change |
@@ -197,7 +199,7 @@ Names below illustrate responsibilities. Freeze exact methods, canonicalization,
 | `POST /admin/api/registrations/:id/approve`, `/deny` (Registry) | Registry admin + CSRF/reason | Manual admission after verification |
 | `POST /v2/registry/memberships/leave` | Signed current Relay proof | Durable membership exit and receipt recovery |
 | `POST /v2/registry/identity/rotation/*` | Owner authorization + old/new key proofs | Rotation challenge, commit, receipt recovery |
-| `POST /v2/registry/memberships/endpoint/*` | Owner authorization + current Relay proof | Fresh endpoint verification and commit |
+| `POST /v2/registry/memberships/endpoint/*` | Current Relay proof; owner authorization for profile/port/domain changes | Fresh endpoint verification and commit; automatic IP-only change via heartbeat-triggered bounded workflow |
 | `POST /admin/api/membership/rotate`, `/endpoint` (Relay) | Local admin + CSRF/re-auth | Initiate controlled rotation or endpoint change |
 
 Wildcard lifecycle paths above represent logical API families, not literal public routes. Registry key transition and emergency trust recovery need a separate technical contract before production.
@@ -223,6 +225,8 @@ Illustrative schema, not an actual credential:
   "relay": {
     "id": "relay-example",
     "endpoint": "https://relay.example.org",
+    "endpoint_profile": "domain_https",
+    "public_port": 443,
     "identity_key_fingerprint": "<sha256-fingerprint>"
   },
   "activation": {
@@ -243,7 +247,7 @@ Illustrative schema, not an actual credential:
 }
 ```
 
-Bundle uses a pinned Registry signing key; a public key supplied within the file cannot establish trust by itself. Production Registry key discovery occurs over independently authenticated HTTPS during local authorization; show the Registry origin/fingerprint for confirmation. The controlled trust-anchor lifecycle is within EN-14; its exact protocol remains to be specified. Proposed transition uses old-key-signed new-key metadata and authenticated HTTPS, with explicit operator recovery if the anchor is lost. Reject unknown algorithms/versions and ambiguous JSON fields; signature covers every field except the signature object. Proposed canonical JSON uses RFC 8785 (JCS) after strict parsing; adopt a tested implementation and freeze test vectors, including UTF-8 and duplicate-key rejection, before rollout.
+Bundle binds the verified endpoint snapshot and profile at issuance/activation, not a lifetime IP restriction. Before activation an address/profile change requires fresh verification and reissue; after activation use DREM without re-enrollment. Bundle uses a pinned Registry signing key; a public key supplied within the file cannot establish trust by itself. Production Registry key discovery occurs over independently authenticated HTTPS during local authorization; show the Registry origin/fingerprint for confirmation. The controlled trust-anchor lifecycle is within EN-14; its exact protocol remains to be specified. Proposed transition uses old-key-signed new-key metadata and authenticated HTTPS, with explicit operator recovery if the anchor is lost. Reject unknown algorithms/versions and ambiguous JSON fields; signature covers every field except the signature object. Proposed canonical JSON uses RFC 8785 (JCS) after strict parsing; adopt a tested implementation and freeze test vectors, including UTF-8 and duplicate-key rejection, before rollout.
 
 Activation token: at least 256 random bits, generated by CSPRNG, stored as digest only at Registry, expiring and single-use for activation. A downloaded file is sensitive even though key possession is also required. Use `Cache-Control: no-store`, attachment filename, no query-string credentials or browser persistent storage, no third-party analytics, no content logging. Delete local download after activation. Re-download means issue a fresh token and invalidate previous unredeemed tokens; no server-side plaintext archive. Never include Relay private key, Registry private key, operator password, database credentials, admin credential hash, `REGISTRY_SHARED_SECRET`, `REGISTRY_CLIENT_ACCESS_GRANT_SIGNING_SECRET`, or `REGISTRY_FEDERATION_SESSION_SIGNING_SECRET`.
 
@@ -276,7 +280,7 @@ stateDiagram-v2
   BundleIssued --> Cancelled
 ```
 
-Registration (temporary) is distinct from membership (durable) and connectivity (derived). Membership lifecycle: `awaiting_activation → active ↔ suspended → revoked`; `active → revoked`, `active/suspended → left`; revoked/left are terminal; new membership requires new authorized enrollment. Expired/cancelled unactivated attempts release reservations. A suspended or leave-pending membership occupies the single current slot; local shutdown alone does not establish remote closure. Offline leave is recorded durably and reconciled, with no automatic switch to another Federation. Exact remote closure/recovery rules remain a technical decision. `active` may be offline. Connectivity: `never_seen`, `online`, `stale`, `offline`; thresholds are policy, not authority. Keep terminal audit history and prevent revoked key reuse until explicit recovery review. Define ownership uniqueness/transfer policy before implementation; no silent reassignment by matching URL or display name.
+Registration (temporary) is distinct from membership (durable), connectivity (derived) and endpoint verification state (`pending`, `verified`, `unreachable`, `expired` or equivalent). A heartbeat can be accepted while endpoint eligibility is blocked; IP churn, certificate failure or unreachable endpoint does not itself revoke membership. Membership lifecycle: `awaiting_activation → active ↔ suspended → revoked`; `active → revoked`, `active/suspended → left`; revoked/left are terminal; new membership requires new authorized enrollment. Expired/cancelled unactivated attempts release reservations. A suspended or leave-pending membership occupies the single current slot; local shutdown alone does not establish remote closure. Offline leave is recorded durably and reconciled, with no automatic switch to another Federation. Exact remote closure/recovery rules remain a technical decision. `active` may be offline. Connectivity: `never_seen`, `online`, `stale`, `offline`; thresholds are policy, not authority. Keep terminal audit history and prevent revoked key reuse until explicit recovery review. Define ownership uniqueness/transfer policy before implementation; no silent reassignment by matching URL or display name.
 
 ### 8.1 Proposed Registry SQLite logical entities
 
@@ -287,15 +291,15 @@ Registration (temporary) is distinct from membership (durable) and connectivity 
 | `operator_recovery_codes` | Operator FK, code digest, generation, consumed/revoked timestamps; single-use atomic redemption |
 | `relay_identities` | Stable Relay ID, public key, unique fingerprint, owner ID, key version, status; no private key |
 | `relay_registrations` | ID, owner FK, endpoint, challenge digest, state, bound key, expiry, verification time, attempt counts; conditional uniqueness for active requests |
-| `relay_verification_jobs` | Registration FK, nonce digest, lease/attempt/expiry, result; bounded queue, no raw response body |
-| `relay_memberships` | ID, identity FK, registry/federation ID, approved endpoint, state, policy version, activation/last-seen times; one current membership per identity (including suspended/leave-pending), unique verified endpoint among current memberships (proposed initial constraint) |
+| `relay_verification_jobs` | Registration or membership FK, candidate endpoint generation, nonce digest, lease/attempt/expiry, result; bounded queue, no raw response body |
+| `relay_memberships` | ID, identity FK, registry/federation ID, approved endpoint/profile/port, last observed IP, candidate and verified endpoint generations, verification status/time, trust ceiling and administratively assigned trust, state, policy version, activation/last-seen times; one current membership per identity (including suspended/leave-pending), unique verified endpoint among current memberships (proposed initial constraint) |
 | `relay_activation_tokens` | Activation ID, registration/membership FK, token digest, issue/expiry/redeemed/revoked times; one valid token per registration |
 | `relay_activation_receipts` | Activation ID, membership ID, key fingerprint, immutable signed receipt or deterministic equivalent |
 | `managed_lifecycle_operations` | Durable rotation/endpoint/leave operation IDs, state, key versions, signed receipts, audit references; idempotent reconciliation |
 | `managed_request_nonces` | Key ID / purpose / nonce unique, expiry; atomically consumed, persistent replay protection |
 | `registry_audit` | Extend existing audit with actor type/id, action, registration/membership ID, sanitized outcome, correlation ID |
 
-Reuse existing `relays` as a directory projection or migrate its role after reviewing foreign keys and all reads. Do not maintain two independent sources of truth. Directory eligibility must join current membership and verified endpoint, never merely `last_seen`. Add schema migration tests on copies of the current SQLite database shape; preserve beta/feedback/moderation, policy, audit and historical rows. No destructive migration or automatic legacy membership promotion.
+Reuse existing `relays` as a directory projection or migrate its role after reviewing foreign keys and all reads. Do not maintain two independent sources of truth. Directory eligibility must join current membership and current verified endpoint, effective trust and per-operation transport capability, never merely `last_seen`. Add schema migration tests on copies of the current SQLite database shape; preserve beta/feedback/moderation, policy, audit and historical rows. No destructive migration or automatic legacy membership promotion.
 
 ### 8.2 Relay local storage
 
@@ -326,9 +330,25 @@ Apply additional limits per source IP/prefix, account, key, endpoint, destinatio
 
 ### 9.2 SSRF and verification safety (release blocker)
 
-Both Registry → Relay probes and Relay → Registry calls to operator-entered origins need outbound protection. For production: allow HTTPS canonical origin only, proposed port 443, no credentials/query/fragment/path override, no redirects, no arbitrary headers, no URL-provided proxy. Normalize IDNA/host and validate DNS results including IPv4-mapped IPv6; reject loopback, private, link-local, multicast, unspecified, reserved/special-use and cloud metadata destinations. Resolve all A/AAAA answers and fail closed if any are disallowed. Pin the validated destination IP for the actual connection (preserve hostname for TLS SNI and certificate checks), check connected address, repeat on each new connection, and avoid automatic resolver/proxy bypass. Validate TLS chain and hostname. Apply the same rules to key discovery and endpoint changes. Enforce fixed path, method and bounded body/response; do not follow redirects even if they appear safe. Use egress firewall or isolated verification worker as defense in depth; disallow internal services even if application validation fails. No probe before local authorization; malicious fake servers can still authorize arbitrary targets, so signature checks alone do not solve SSRF.
+Production policy distinguishes the Registry control plane from Relay public endpoints. Registry portal, key discovery, authorization, activation, heartbeat and lifecycle requests to Registry require validated HTTPS. Relay Admin credentials, session cookies, recovery codes, activation tokens and private keys must never traverse public HTTP. Registry → Relay verification supports the three public profiles below; do not use HTTP for bearer tokens or sensitive traffic. Development is a separate explicit isolated allowlist, not an HTTP production bypass.
 
-Development exception (EN-12): explicit local-only allowlist for the isolated one Registry/two Relay topology; HTTP may be used only in that isolated profile. Never bypass signature, replay, or authorization checks. Bootstrap development trust from a preconfigured test key/fingerprint or independently authenticated channel, not unauthenticated HTTP key discovery. Production startup/deploy must reject development profile or allowlist settings. Test real DNS rebinding, mixed public/private answers, IPv6 encodings, redirects, oversized/compressed responses, timeouts and egress firewall behavior. Official Registry and Relay share a VPS but should use their public HTTPS origins for managed enrollment; verify routing and reverse proxy on that deployment, never relax production address rules to make it pass.
+| Profile | Endpoint example (documentation only) | Endpoint trust ceiling (proposed compatible value) | Address tracking |
+|---|---|---|---|
+| `public_ip_http` | `http://203.0.113.10:18080` | Community (`community`) | Observed public IP + declared port |
+| `public_ip_https` | `https://203.0.113.10:18080` | Secure (`verified`) | Observed public IP + declared port; valid IP certificate |
+| `domain_https` (recommended) | `https://relay.example.org` | Trusted (`trusted`) | Stable hostname; DNS may change |
+
+Static and dynamic public IPs are supported; no VPS, paid domain, fixed IP or external DDNS/tunnel provider is mandatory. The operator configures a reachable inbound port, forwarding/firewall as necessary, and TLS termination (Relay, reverse proxy or compatible gateway) for HTTPS. CGNAT without reachable ingress cannot pass verification; native tunneling/NAT traversal is outside scope. Domain + HTTP is not a separate profile in this revision. All profiles require equivalent Ed25519 ownership and membership checks.
+
+Trust order is Community < Secure < Trusted. This is an endpoint assurance/operational policy, not a claim that domain TLS uses stronger encryption than IP TLS or that an HTTPS operator is benign. Proposed reuse of existing `verified` storage/wire value for the Secure label avoids an enum migration; confirm in technical design. Registry computes the ceiling from independently verified endpoint evidence, never self-reported transport or trust. Effective trust is no higher than the ceiling and the Registry-authorized trust assignment, with abuse demotion/suspension/revocation taking precedence. Do not automatically undo administrative demotion after reverification or TLS upgrade. No legacy trust elevation by schema migration. Initial assignment and promotion rules, mapping of old policy floors, and per-operation eligibility require explicit review; unknown trust values fail closed. Enrollment is available to all profiles, but admission and effective data-plane permission remain distinct. A minimum policy must not accidentally exclude all lower-tier community participation without an explicit policy decision.
+
+**Common destination controls:** Normalize origin; no credentials/query/fragment/path override, redirects, arbitrary headers or URL-provided proxy. Validate numeric ports and constrain operator-declared public ports to an explicitly reviewed allow/deny policy; reject service/control-plane destinations and prohibited ports. Apply public-routable checks to literal IPv4/IPv6 and all A/AAAA answers including mapped addresses; reject loopback, private, link-local, multicast, unspecified, reserved/special-use and cloud metadata destinations. Fail closed on mixed permitted/forbidden DNS answers. Pin validated IP for actual connection and check connected address; preserve original hostname for TLS SNI/name validation. Repeat per connection; no resolver/proxy bypass. HTTPS validates chain, expiry and hostname or IP subject alternative name as appropriate; never skip certificate validation or silently fall back to HTTP. Fixed protocol method/path, bounded body/response, no redirects, egress firewall/isolated verifier and destination/identity/global quotas remain mandatory for both transports. Protect local/control-plane services even if reachable via public IP; restrict ingress verification route separately from Admin. No probe before signed authorization; attacker-generated keys can still authorize arbitrary requests, so restrict dynamic candidates to observed ingress IP and approved port, and enforce bounded verification, not arbitrary scanning. Public address observation relies on a correctly configured trusted ingress boundary; untrusted forwarding headers are ignored.
+
+For HTTP verification, Registry signs a fresh purpose-specific challenge and Relay checks its pinned Registry key before responding. Bind both signatures to identity, membership or registration, normalized candidate endpoint, nonce and expiry; no bearer credentials or reusable session secrets in these requests. This proves possession at a reachable endpoint, not confidentiality or absence of an active forwarding attacker. It does not authorize plaintext Client or peer sessions.
+
+For IP HTTPS, a valid publicly trusted certificate must match the actual IP. On IP change the operator's TLS tooling must provision a certificate for the new address before verification succeeds; certificate expiry/mismatch blocks HTTPS eligibility without revoking membership. ACME provider requirements and validation ports may differ from the declared service port; automated certificate issuance/renewal is an operator responsibility, not a new PeerMesh service. No automatic downgrade. Domain HTTPS re-resolves DNS and verifies endpoint identity/reachability and TLS freshness; same hostname changing public addresses is not a change of Relay ID or membership.
+
+Development exception (EN-12): explicit local-only allowlist for isolated one Registry/two Relay topology, with HTTP allowed for local Registry and Relay test endpoints. Never bypass signature, replay, authorization or endpoint identity checks. Bootstrap development trust from a preconfigured test key/fingerprint or independently authenticated channel, not unauthenticated HTTP key discovery. Production startup/deploy rejects development profile or allowlist settings. Test real DNS rebinding, mixed public/private answers, IPv6 encodings, redirects, disallowed ports, oversized/compressed responses, timeouts and egress controls. Official Registry and Relay on the same VPS should use public HTTPS origins; do not relax address rules to make it pass.
 
 ### 9.3 Signing and replay protection
 
@@ -342,7 +362,7 @@ Separate operator and admin cookies, session namespaces and authorization; Secur
 
 ### 10.1 Direct signed heartbeat (EN-13)
 
-Heartbeat uses the enrolled Ed25519 identity directly; no separate bearer token or mTLS credential lifecycle is required for heartbeat. Authenticate a known identity and current membership, check Registry/Federation audience and key version, validate timestamp and nonce, and update only allowed availability/capability fields in a transaction with nonce consumption. Unknown ID, mismatched key, replay, revoked/left membership: reject without inserting rows. Suspended members may receive an authenticated denial/status response for monitoring but must never refresh eligible availability or regain rights. Endpoint/key/owner/trust level cannot be overwritten via heartbeat. Registry receipt time, not sender timestamp, determines last seen. Directory selection requires active membership, verified current endpoint, recent accepted heartbeat, accepting-clients flag and applicable introduction/capacity policy.
+Heartbeat uses the enrolled Ed25519 identity directly; no separate bearer token or mTLS credential lifecycle is required for heartbeat. Authenticate a known identity and current membership, check Registry/Federation audience and key version, validate timestamp and nonce, and update only allowed availability/capability fields in a transaction with nonce consumption. Unknown ID, mismatched key, replay, revoked/left membership: reject without inserting rows. Suspended members may receive an authenticated denial/status response for monitoring but must never refresh eligible availability or regain rights. Verified endpoint/key/owner/trust level cannot be overwritten via heartbeat. For IP profiles, compare trusted observed source IP on accepted signed heartbeat to verified public IP; treat signed profile/port/IP fields only as observations/hints and reject unauthorized port/profile changes. Coalesce bounded reverification for changed candidates as in section 10.5. Do not trust sender-supplied IP or browser registration IP as inbound proof. Registry receipt time, not sender timestamp, determines last seen. Directory selection requires active membership, verified current endpoint, recent accepted heartbeat, accepting-clients flag and applicable trust, transport security, introduction/capacity policy. Verification freshness is independent of heartbeat.
 
 ### 10.2 Admission and membership enforcement (EN-07/14)
 
@@ -360,13 +380,31 @@ Restore the original protected identity backup only after checking fingerprint, 
 
 ### 10.5 Endpoint change and leave
 
-Endpoint change requires explicit owner/local authorization and fresh endpoint challenge with the current identity; commit new verified endpoint atomically. Preserve Relay ID and membership, never silently change endpoint by heartbeat. Disable eligibility for an old endpoint that is no longer verified/reachable; no automatic forwarding of credentials to new origin.
+Dynamic Relay Endpoint Management (DREM) preserves Relay ID, current Ed25519 key, owner, membership and local data across ISP IP changes. The operator authorizes the public port and profile during enrollment; changing port, scheme, domain or profile requires explicit owner/local authorization and fresh verification. Automatic IP-only changes do not require portal login, new bundle or new enrollment.
+
+```mermaid
+sequenceDiagram
+  participant R as Relay
+  participant G as Registry
+  R->>G: Signed heartbeat over Registry HTTPS
+  G->>G: Observe public IP; compare verified endpoint
+  G->>G: Mark changed endpoint pending; remove from eligible directory
+  G->>R: Bounded signed challenge at new candidate IP and approved port
+  R-->>G: Signed response using current enrolled key
+  G->>G: Validate candidate, TLS if applicable, key and generation
+  G->>G: Atomically publish verified endpoint and increment version
+  G-->>R: Signed outcome / next heartbeat status
+```
+
+On mismatch, record observed IP and a candidate generation, immediately withdraw the old endpoint from new introductions for the IP profile, but preserve historical verified address for audit. Registry probes only current candidate with approved port/profile and current enrolled key; signed Registry challenge includes candidate and generation. Relay accepts only authenticated challenges for its current membership and locally authorized profile/port. Coalesce duplicates, bound retries with backoff and rate/queue limits; continue heartbeat while pending. A stale asynchronous result cannot commit after a newer observation, membership/key/profile transition or revocation. Commit verified endpoint, timestamp, generation and eligibility atomically after fresh proof and current policy checks. Failed verification, CGNAT, TLS mismatch or churn leaves membership intact but endpoint ineligible; retry boundedly or expose actionable error. Never advertise a pending IP, or route credentials to an old/reassigned address. A valid unchanged heartbeat updates availability only. Add periodic bounded endpoint checks independent of heartbeat to detect loss of inbound reachability or certificate validity; exact cadence and freshness are technical defaults. For domain profiles, outbound IP changes alone do not change advertised hostname; re-resolve and reverify on DNS/reachability/TLS changes and periodic checks. Multiple public addresses, asymmetric ingress/egress and IPv6 discovery require explicit policy before supported; no arbitrary hint-driven scanning. No automatic HTTPS-to-HTTP fallback.
+
+Proposed state fields: `endpoint_profile`, `public_port`, `last_observed_ip`, `candidate_endpoint`, `candidate_generation`, `verified_endpoint`, `endpoint_version`, `endpoint_status`, `endpoint_verified_at`, and trust ceiling/effective trust. Signed heartbeat can carry profile, declared port and optional observed-IP hint; Registry derives authoritative candidate from trusted ingress. Endpoint versions and signed/current directory responses support cache invalidation; exact schemas pending.
 
 Leave: local reauthentication and explicit confirmation, durable leave intent, stop new managed work and heartbeat, signed leave request with idempotent receipt, Registry terminal `left` and directory exclusion, local cleanup of Federation-specific authorizations/sessions. Preserve identity, installation, local database/events, and membership audit history. If Registry unreachable, keep `leave_pending`, retry the signed operation independently of heartbeat. Proposed conservative gate: do not join another Federation before authenticated remote closure (or separately specified explicit recovery procedure). Independent Relay networking is Task 3, not an automatic fallback.
 
 ### 10.6 Lifecycle boundary
 
-Controlled rotation, endpoint reverification, suspension/resume/revocation, leave and backup recovery are in scope, not optional future features. Exact wire contracts, key encoding, account/endpoint authorization, crash reconciliation and Registry key transition require technical review; offline peer/client revocation bounds belong to later workstreams and are production release gates.
+Controlled rotation, automatic IP reverification, controlled profile/port/domain changes, suspension/resume/revocation, leave and backup recovery are in scope, not optional future features. Exact wire contracts, key encoding, account/endpoint authorization, crash reconciliation and Registry key transition require technical review; offline peer/client revocation bounds belong to later workstreams and are production release gates.
 
 ## 11. User interface design
 
@@ -375,9 +413,9 @@ Preserve existing beige/white/monospace visual language and vanilla JS structure
 | Surface | Required behavior |
 |---|---|
 | Registry landing `/` | Join instructions, public account sign-up/login, installation guide link, research/experimental notice; `/admin` remains separate |
-| Operator Portal | Username/password sign-up, one-time recovery code display/download, login/recovery/settings; My Relays, registration form, challenge copy, polling of verified status, owner-only download, safe reissue/cancel, membership and connectivity distinct, endpoint/credential management when implemented |
+| Operator Portal | Username/password sign-up, one-time recovery code display/download, login/recovery/settings; My Relays, registration form, challenge copy, polling of verified status, owner-only download, safe reissue/cancel, membership, connectivity and endpoint verification distinct, three profile choices, declared public port, detected/verified address, trust ceiling/effective trust and endpoint/credential management when implemented |
 | Registry Admin | Remove old Bundle panel and download handler; retain network-wide status, configurable admission mode, manual review, audit, suspend/resume/revoke, review failed or suspicious registrations; no secret export |
-| Relay Admin — new Federation Membership | Not enrolled: authorize registration (Registry origin, challenge, review/confirm), import JSON, validate preview, activate; active: Registry origin, Federation ID, Relay ID, public endpoint, fingerprint, membership status, connectivity, heartbeat, manual key rotation, endpoint change, recovery status and safe leave; no secret reveal |
+| Relay Admin — new Federation Membership | Not enrolled: authorize registration (Registry origin, challenge, review/confirm), import JSON, validate preview, activate; active: Registry origin, Federation ID, Relay ID, public endpoint/profile, declared port, observed vs verified address, pending verification/TLS error, fingerprint, membership status, connectivity, heartbeat, manual key rotation, endpoint change, recovery status and safe leave; no secret reveal |
 | Relay Dashboard | Membership summary and navigation; not enrolled is normal, not an error; preserve health/backup/metrics panels |
 | Relay Settings | Static configuration remains read-only; link to Membership; no duplicate onboarding form |
 | Federation Peers | Peer connections and sync health only; show enrollment state, suppress managed min-peer warning when not enrolled; keep legacy peer controls isolated pending later federation/Independent review |
@@ -387,8 +425,10 @@ Suggested import UX: select file → validate and display Registry/Relay/fingerp
 
 ## 12. Integration with later Task 2 workstreams
 
+**HTTP security release gate:** support enrollment and signed non-secret verification of public HTTP Relays, but do not enable sensitive Client/Relay or Relay/Relay operations over plaintext HTTP. Ed25519 signatures and existing event E2EE do not conceal bearer tokens, headers or all metadata. Later protocols must provide a reviewed authenticated confidential channel (standard authenticated key exchange, AEAD, replay protection and identity binding, or equivalent established secure transport); no custom unreviewed cryptography. Do not send local session tokens, introduction credentials or peer secrets in plaintext. HTTP Relays remain ineligible for operations lacking that protection even if membership and endpoint verification pass. HTTPS clients still verify expected Relay identity and TLS destination; never silently downgrade or follow unverified redirects. Document capability-based eligibility, UI and test gates separately from trust level.
+
 - **Client Introduction:** Client asks Registry for a suitable eligible Relay. Registry securely notifies that Relay and returns contact information to Client. Design authenticated, expiring, replay-protected introduction context bound to client identity and target Relay, including delivery race and retries. Registry does not mediate every later request.
-- **Relay-local sessions:** Relay issues durable, scoped, revocable local tokens with proposed 30-day interpretation of one month, subject to owner review. No Registry-wide grant signing key at Relay; local session lifetime not tied to old Registry grants. Preserve per-request signatures and group authorization; distinguish transport/session permission from event/group membership. Audit Android and protocol source before freezing contracts.
+- **Relay-local sessions:** Relay issues durable, scoped, revocable local tokens with proposed 30-day interpretation of one month, subject to owner review. No Registry-wide grant signing key at Relay; local session lifetime not tied to old Registry grants. Bind sessions to Relay identity, not address. On connection failure discover a fresh authenticated endpoint for the same Relay ID via Registry, check endpoint version, current membership, identity and secure transport before reusing an otherwise valid session; no forwarding bearer credentials to old or unverified origins. Preserve per-request signatures and group authorization; distinguish transport/session permission from event/group membership. Audit Android and protocol source before freezing contracts.
 - **Federation:** Relay-to-Relay admission must consume verified identities and membership assertions, not merely a public token or a client session. Peer discovery, signed authorization, revocation freshness, partition behavior, loop prevention, quotas and existing push/pull/cursor behavior need a separate design. Do not enable old global-secret federation just because new enrollment is active.
 - **Independent Relay:** same identity and local session building blocks should be reusable where suitable; admission/discovery without Registry is Task 3. No assumption of automatic federation across modes.
 
@@ -398,7 +438,8 @@ Suggested import UX: select file → validate and display Registry/Relay/fingerp
 |---|---|---|
 | Registry routes/UI | `registry/src/index.js`, `src/public/admin-registry/index.html`, `assets/registry_admin.js` | `operator_routes.js`, `operator_auth.js`, `public/operator/`, public landing |
 | Registry persistence/auth | `registry/src/db.js`, `auth.js`, `config.js`, `http.js` | `enrollment_store.js`, `enrollment_service.js`, `managed_signatures.js`, versioned migrations |
-| Verification | Registry routing and HTTP helper | `endpoint_verifier.js`, bounded verification job worker / egress policy |
+| Verification / DREM | Registry routing and HTTP helper; trusted ingress | `endpoint_verifier.js`, bounded verification job worker / egress policy, endpoint generation and trust policy |
+| Trust ranking | `registry/src/client_access_grants.js`, `federation_sessions.js`, `index.js`, `db.js`, `config.js`, Admin UI; abuse and Android consumers to audit | Shared rank/ceiling policy; preserve `verified` enum pending review; no silent legacy promotion |
 | Bundle and activation | Old `buildRelayOnboardingBundle` and admin route | `onboarding_bundle.js`, `activation_service.js` |
 | Relay identity and membership | `relay/src/app.js`, `config.js`, `db.js`, `storage.js`, `routes.js`, `routes_admin.js` | `relay_identity.js`, `membership_store.js`, `membership_service.js`, `enrollment_client.js` |
 | Relay UI | `public/admin/dashboard.html`, `settings.html`, `peers.html`, `assets/admin.js` | `membership.html`, shared navigation updates |
@@ -415,21 +456,21 @@ Do not overload existing `admin_auth.js` with public accounts or reuse legacy HM
 3. Build new flow in development behind an explicitly controlled gate. If legacy enrollment endpoints remain temporarily for local compatibility tests, keep them isolated from new identities and directory eligibility. No external operator access to old export. New endpoints must never accept global secrets as fallback.
 4. Cutover requires removal of old UI, API, generator, export tests expecting secrets, and heartbeat auto-enrollment path from managed production; tests must prove old route cannot export. Inventory dependencies on global secrets, rotate/retire them through a separately approved migration after compatibility is resolved; do not rotate blindly. Official Relay is currently reported healthy but un-enrolled; no legacy reconfiguration is necessary before development work.
 5. Preserve operator account DB, membership, key files, `.env`, admin credential, events/cursors and volumes on package update. Test backup and restore of membership DB plus identity/key material separately (Task 1 PostgreSQL dump alone is not a key backup). Encrypt/restrict identity backups; restore only to intended installation and prevent simultaneous cloned identity use. If DB/key mismatch or lost key, disable managed participation, maintain local service health where safe, explicit recovery only.
-6. Production deployment after full relevant integration acceptance: coordinated Registry/Relay protocol versions, reverse proxy routes, TLS, egress controls, secret retirement, pre-update backups, health/readiness and browser acceptance. Exercise outstanding ordinary remote redeployment acceptance from Task 1, with data/key/credential preservation and no automatic destructive rollback. Rollback must not resurrect old global export or revoked membership; restored Registry state requires security reconciliation before allowing managed traffic. Keep a documented forward-fix path.
+6. Production deployment after full relevant integration acceptance: coordinated Registry/Relay protocol versions, reverse proxy routes, Registry TLS and HTTPS-profile TLS, HTTP data-plane security gate, egress controls, secret retirement, pre-update backups, health/readiness and browser acceptance. Exercise outstanding ordinary remote redeployment acceptance from Task 1, with data/key/credential preservation and no automatic destructive rollback. Rollback must not resurrect old global export or revoked membership; restored Registry state requires security reconciliation before allowing managed traffic. Keep a documented forward-fix path.
 
 ## 15. Delivery plan and acceptance gates
 
-E0–E5 remain the delivery sequence. All architecture directions are agreed; E0 final document and Git baseline review is pending. No implementation phase is marked complete by this document. Before each phase, freeze its specific technical contracts and test fixtures; no public enrollment or production rollout until required gates pass.
+E0–E5 remain the delivery sequence. E0 v0.2 was committed as `b4f3f57` on `task/relay` per owner output; E1-A passed its 42 local checks with the real SQLite driver in Docker. This revision records the revised endpoint architecture without reopening E1-A. Full 21-suite regression remains incomplete (latest supplied run stopped in client abuse reports after Client Access Grant passed); Docker-only testing infrastructure and fixture fixes still require final regression/checkpoint. E1-B is next after baseline regression resolution and document review. No new runtime phase is marked complete by v0.3. Before each phase, freeze its specific technical contracts and test fixtures; no public enrollment or production rollout until required gates pass.
 
 | Phase | Deliverable | Gate |
 |---|---|---|
-| E0 | Baseline audit and design approval | Archive hash verified; 15 architecture directions agreed; review v0.2 and confirm actual Git baseline before closing E0 |
+| E0 | Baseline audit and design approval | v0.2 agreed and committed per owner evidence; v0.3 endpoint amendment review before E1-B |
 | E1 | Registry account/portal and schema foundations | Public navigation, isolated username/password auth and recovery codes, ownership/CSRF, durable quotas and bounded registration; no secret export |
-| E2 | Identity, signed local authorization, endpoint verifier | A/B distinct keys; endpoint proof, anti-spam and SSRF tests; no bundle for unverified request |
+| E2 | Identity, signed local authorization, endpoint verifier | A/B distinct keys; all three profiles, declared ports, trusted observed IP, endpoint proof, anti-spam and SSRF tests; no bundle for unverified request |
 | E3 | Bundle issuance and Relay Membership UI/activation | Owner-only signed JSON, preview, binding, single-use redemption, crash-safe activation |
-| E4 | Signed heartbeat/directory and controlled lifecycle | No auto-enrollment; active/online eligibility; manual key rotation, endpoint reverification, suspend/resume/revoke, leave, recovery and Registry key lifecycle tests |
+| E4 | Signed heartbeat/directory and controlled lifecycle | No auto-enrollment; active/online eligibility; manual key rotation, DREM atomic endpoint reverification and trust ceilings, suspend/resume/revoke, leave, recovery and Registry key lifecycle tests |
 | E5 | Integrated enrollment acceptance | Full development 1 Registry + 2 Relay flow, negative tests, restart/update/backup safety; old export inaccessible |
-| Later | Client introduction, local sessions, federation, Android, production acceptance, docs | Separate design/implementation gates before enabling production federation |
+| Later | Client introduction, local sessions, federation, Android, production acceptance, docs | Separate design/implementation gates including protected HTTP sessions, endpoint rediscovery and trust-aware eligibility before enabling production federation |
 
 ### 15.1 Acceptance matrix
 
@@ -452,7 +493,7 @@ E0–E5 remain the delivery sequence. All architecture directions are agreed; E0
 | A15 | Crash/lost activation response | Authenticated receipt recovery, correct durable state |
 | A16 | Signed heartbeat from unknown ID/old key/suspended member | Reject; no insert/update of identity or eligibility |
 | A17 | Valid heartbeat, timeout, recovery | Online/stale/offline independently of membership |
-| A18 | Heartbeat attempts key/endpoint change | Reject change; explicit verification flow required |
+| A18 | Heartbeat attempts key/endpoint change | Reject key/profile/port changes; IP observations trigger verification only, never direct commit |
 | A19 | Suspend/revoke/leave and restart | No new introductions; local persisted state; no auto-reactivation |
 | A20 | Registry outage / bounded retries | No crash, retry storm or false revocation; local service continues; later session behavior tested separately |
 | A21 | Update/restart/backup restore drill | Stable identity, membership, Admin credentials and event data; cloned/mismatched identity fails closed |
@@ -465,18 +506,30 @@ E0–E5 remain the delivery sequence. All architecture directions are agreed; E0
 | A28 | Second Federation import while current/suspended/leave-pending | Reject without replacing state or credentials |
 | A29 | Manual rotation and lost response | Old/new proof plus independent authorization; one new key version, old key denied; receipt recovery survives restart |
 | A30 | Missing/compromised key or mismatched backup | Managed auth blocked; restore verified original or revoke and re-enroll; no portal-only key overwrite |
-| A31 | Endpoint change | Fresh endpoint proof and atomic commit; heartbeat cannot change endpoint |
+| A31 | Controlled port/profile/domain change | Explicit authorization, fresh endpoint proof and atomic commit; no automatic downgrade |
 | A32 | Offline leave, reconnect and retry | Local managed work stops; durable pending state; idempotent terminal closure; preserve data and identity |
 | A33 | Registry signing key transition/recovery | Valid planned transition accepted; unknown key or untrusted bundle rejected; explicit emergency trust recovery |
 | A34 | Production/development profile isolation | Production rejects dev config; dev allows only explicit destinations and trusted test anchors; signatures and replay checks unchanged |
 | A35 | Registration workload isolation | Bounded native quotas and worker capacity across restart; legitimate enrolled heartbeats remain responsive |
 | A36 | Suspended member resume/revoked member retry | Resume requires explicit authorized action; revoked/left terminal state cannot be silently reactivated |
+| A37 | Domain HTTPS, IP HTTPS, IP HTTP enrollment | All profiles can enroll with valid proof; ceilings Trusted, Secure, Community respectively; no automatic trust elevation beyond administrative policy |
+| A38 | Dynamic IP changes with stable approved port | Signed heartbeat observes new candidate; old endpoint excluded; successful verification atomically publishes new endpoint, identity/membership unchanged |
+| A39 | Failed verification / reassigned IP / CGNAT | No new introductions or credential forwarding; membership preserved; bounded retry |
+| A40 | Concurrent IP changes and delayed verifier response | Only latest authorized generation can commit; no stale result after revoke/rotation/profile change |
+| A41 | Forged forwarded header or IP hint, malicious port | Cannot redirect verification to arbitrary host/port; trusted ingress and egress limits apply |
+| A42 | IP HTTPS certificate mismatch/expiry and reissue | Reject until valid certificate matches new IP; no downgrade; recover without re-enrollment |
+| A43 | Domain DNS changes or TLS validity failure | Same hostname and identity retained; safe DNS resolution and fresh proof; block stale/unverified destinations |
+| A44 | Trust ranking and abuse demotion | Existing rank mapping/policies tested; ceiling enforced, lower admin trust persists through reverify; unknown values fail closed |
+| A45 | HTTP verification transcript tamper/replay | Reject; no credentials transmitted in probe; SSRF controls same as HTTPS |
+| A46 | HTTP data-plane eligibility and reconnect | No plaintext bearer/session/peer secrets; secure channel and identity verification required before session use; resolve same Relay ID after IP change |
+| A47 | Heartbeat accepted but inbound port unreachable | Availability distinct from endpoint status; periodic bounded check withdraws eligibility |
+| A48 | IP change before activation | Stale bundle cannot activate; fresh verification/reissue required |
 
 Tests must include real integration with SQLite/PostgreSQL and two Relay instances, not only mocks. Use test-specific keys and network policy. Existing baseline test expectations for legacy export/heartbeat must be replaced or quarantined deliberately, not blindly deleted. No VPS rollout until production-relevant trust/auth and subsequent federation/client integration gates pass.
 
 ## 16. Decision register / owner review
 
-All 15 architecture directions are agreed in conversation as of 2026-12-05. This does not freeze illustrative implementation details or authorize production rollout.
+All 15 architecture directions were agreed at v0.2; the owner subsequently revised the endpoint direction on 2026-12-05 and agreed to continue with the three-profile model. EN-12 through EN-15 below incorporate that amendment; EN-09 endpoint snapshot semantics are clarified. Proposed technical details remain subject to review. This does not freeze illustrative implementation details or authorize production rollout.
 
 | ID | Decision | Status |
 |---|---|---|
@@ -491,24 +544,26 @@ All 15 architecture directions are agreed in conversation as of 2026-12-05. This
 | EN-09 | B — Signed JSON + One-time Activation Token | Agreed |
 | EN-10 | C — Hybrid Persistent Storage; protected key files, PostgreSQL Relay state, SQLite Registry state | Agreed |
 | EN-11 | A — Native Multi-layer Protection; no CAPTCHA integration | Agreed |
-| EN-12 | B — Strict Production + Isolated Development Profile | Agreed |
-| EN-13 | A — Direct Ed25519 Signed Heartbeat; update-only | Agreed |
-| EN-14 | B — Controlled Credential & Membership Lifecycle | Agreed |
-| EN-15 | Registry Introduction & Relay-local Sessions; approximately one-month token, details deferred | Agreed |
+| EN-12 | Revised — Domain HTTPS recommended; public IP HTTPS and HTTP supported; ordered endpoint trust ceilings; Registry HTTPS mandatory; isolated Development | Agreed direction (v0.3) |
+| EN-13 | Revised — Direct Ed25519 signed heartbeat; update-only availability and IP observations, no direct endpoint mutation | Agreed direction (v0.3) |
+| EN-14 | B — Controlled Credential & Membership Lifecycle + automatic verified IP-only update | Agreed direction (v0.3) |
+| EN-15 | Registry Introduction & Relay-local Sessions; approximately one-month token; identity-bound endpoint rediscovery and secure HTTP session gate | Agreed direction; session details deferred |
 
 ### 16.1 Remaining technical specification checkpoints
 
 | Checkpoint | Scope |
 |---|---|
-| Before E1 | Confirm Git baseline, operator username/password policy, KDF, code format/count, cookie/session and CSRF contract, admission transitions, schema migrations, quota persistence, API/UI routes |
-| Before E2 | Key encoding, identity initialization, signed transcript format and vectors, challenge state and TTL, development trust bootstrap, DNS/egress implementation, bounded verification |
+| Before E1-B / E1-D | Resolve remaining regression and checkpoint; cookie/session and CSRF contract, trusted ingress, admission transitions, schema migrations, quota persistence, API/UI routes; review endpoint profile UI/registration model and trust naming |
+| Before E2 | Key encoding, identity initialization, signed transcript format and vectors, challenge state and TTL, development trust bootstrap, trusted ingress/IP discovery, DNS/egress and custom port policy, HTTP signed proof, IP TLS verification, bounded verification |
 | Before E3 | Bundle canonicalization/schema, activation token validity vs verification freshness, single-membership constraints, receipt and crash recovery, protected persistence |
-| Before E4 | Heartbeat payload/nonce ledger, availability thresholds, rotation/leave/recovery/endpoint operations, Registry key transitions, revocation semantics |
+| Before E4 | Heartbeat payload/nonce ledger, availability thresholds, DREM candidate generations, freshness/retry, trust ceiling and legacy rank mapping, rotation/leave/recovery/endpoint operations, Registry key transitions, revocation semantics |
 | Before E5 | Full integrated acceptance, backup consistency, legacy migration and regression, operational tests |
-| Later Task 2 | Client and peer session protocols, Android compatibility, revocation freshness/offline limits, production acceptance, network documentation |
+| Later Task 2 | Client and peer session protocols, secure HTTP channel gate, identity-bound endpoint rediscovery, Android compatibility, revocation freshness/offline limits, production acceptance, network documentation |
 
 No numerical parameter in section 9 is an owner-approved production default. In particular, earlier discussion used different availability thresholds; retain v0.1 illustrative 3/10 missed intervals for review, not a finalized value. Activation token lifetime is a maximum and cannot override verification freshness. The proposed offline-leave closure gate, dual-channel rotation authorization, and development test-key pinning are conservative design details for review, not new owner-approved decisions.
 
 ## 17. Limitations and evidence status
 
-This document is based on the latest supplied server archive and prior owner discussion; no Git commit verification, live VPS requests, Android audit, runtime testing or new code execution was performed. It does not assert that public enrollment, new signatures or any new API exists. Exact schema, cryptographic wire encoding, username/password/recovery-code implementation, endpoint normalization library, egress deployment, membership policy and backup procedures require implementation review. Security properties are conditional on correct implementation and tests, not guaranteed by a diagram. Task 1's live ordinary remote update and full disaster recovery remain unverified as previously recorded. The public project remains research/experimental. The archive SHA-256 was rechecked during v0.2 reconciliation; the actual repository copy and Git commit remain unverified. No new runtime tests were executed. Do not treat this document as an invitation to register public production Relays before acceptance.
+v0.3 reopens the exact v0.2 document and checks the original server archive hash and existing trust enum/rank consumers. The owner supplied v0.2 commit output and E1-A Docker test output; those are reported evidence, not a fresh Git or runtime inspection. The archive predates E1-A, not the latest working tree. Secure as a display label for `verified`, trust assignment/promotion rules, port policy, inbound discovery edge cases, endpoint generations, certificate tooling and secure HTTP protocol are proposed technical details. No ACME integration or certificate provider guarantee is implied. No application code, production configuration, legacy fixture or test runner is changed by this document amendment. The unresolved client-abuse-report regression is a separate baseline issue and not diagnosed here.
+
+The original source audit is based on the supplied server archive and prior owner discussion; no direct Git commit verification, live VPS requests, Android audit or runtime testing was performed for this document revision. It does not assert that public enrollment, new signatures or any new API exists. Exact schema, cryptographic wire encoding, username/password/recovery-code implementation, endpoint normalization library, egress deployment, membership policy and backup procedures require implementation review. Security properties are conditional on correct implementation and tests, not guaranteed by a diagram. Task 1's live ordinary remote update and full disaster recovery remain unverified as previously recorded. The public project remains research/experimental. The archive SHA-256 was rechecked during v0.3 reconciliation; the actual repository copy and source commit equivalence remain unverified. No new runtime tests were executed. Do not treat this document as an invitation to register public production Relays before acceptance.
