@@ -1,6 +1,6 @@
 # Registry Operator Portal — Development & Operations Runbook
 
-E1-A–E1-C accepted development baseline (2026-12-05). Read [API contract](registry_operator_auth_api.md), [Portal guide](registry_operator_portal.md), [Docker testing](registry_docker_testing.md) and [backup/restore](registry_sqlite_backup_restore_runbook.md). This is not a public deployment authorization. Registry Admin is separate; managed Relay enrollment remains unavailable.
+E1-A–E1-C accepted development baseline (2026-12-05). Read [API contract](registry_operator_auth_api.md), [Portal guide](registry_operator_portal.md), [Docker testing](registry_docker_testing.md) and [backup/restore](registry_sqlite_backup_restore_runbook.md). This is not a public deployment authorization. Registry Admin is separate; full managed Relay enrollment remains unavailable. E1-D.2a adds candidate Operator registration API, not UI or verified membership.
 
 ## 1. Persistent local preview and interactive test workspace (Development helper)
 
@@ -74,7 +74,7 @@ Stop with Ctrl+C or `docker stop peermesh-registry-ui-preview`. Container and te
 ## 2. Account operations
 
 - Create Account: 3–32 ASCII username, password >=8 code points; longer unique passphrase preferred. Confirm password, save all ten recovery codes offline or in a trusted password manager, acknowledge, then login. Download is plaintext; do not upload, email, log or share it.
-- Login, Overview, My Relays, Account: session persists across reload; My Relays is a placeholder, no actual Relay records. Logout invalidates current session. Direct protected navigation without valid session redirects to login.
+- Login, Overview, My Relays, Account: session persists across reload; My Relays is a placeholder; E1-D.2a adds temporary registration records via authenticated API only, not Relay memberships. Logout invalidates current session. Direct protected navigation without valid session redirects to login.
 - Change password: current and new password, confirmation; all sessions revoked, sign in again. Recovery: username, one unused current-generation code and new password; code consumed, all sessions revoked; sign in again. Remaining unused codes stay valid. Rotate codes: current password, acknowledgement, save new ten codes; all older unused codes invalidated. Rotation alone does not revoke other sessions.
 - Lost codes but password known: log in and rotate codes. Lost password but valid unused code available: use recovery. Lost both: no supported account recovery/administrator override. No email reset. Do not assign a new operator to existing Relay ownership by hand; ownership lifecycle is future work.
 - Uncertain response during registration/rotation: operation may have committed. Do not automatically resubmit. Try normal login if password known; rotate from authenticated settings if codes lost. Do not infer an operation failed from a browser timeout. If login/recovery fails, check the input and wait for any Retry-After; do not repeatedly retry.
@@ -93,10 +93,14 @@ From `server/registry`:
 ./test.sh --all && ./test.sh --operator-browser
 ```
 
-Expected 23 headless suites plus one Chromium suite at this checkpoint. Browser runner separate from `--all`. Verify landing/Terms styling, 8 accepted and <8 rejected, codes display/download/acknowledgement, login/logout, dashboard, expected My Relays placeholder, password change, rotation, recovery, navigation and responsive layout. Never share screenshots of real secrets. Record results and commit ID, not credentials. Full enrollment and actual HTTPS ingress are not tested by these commands.
+Expected 25 headless suites plus one Chromium suite at E1-D.2a (24 headless accepted at E1-D.1). Browser runner separate from `--all`. Verify landing/Terms styling, 8 accepted and <8 rejected, codes display/download/acknowledgement, login/logout, dashboard, expected My Relays placeholder, password change, rotation, recovery, navigation and responsive layout. Never share screenshots of real secrets. Record results and commit ID, not credentials. Full enrollment and actual HTTPS ingress are not tested by these commands.
 
 ## 5. Production release hold / restore safety
 
 Keep `REGISTRY_OPERATOR_API_ENABLED=0` (default) on public Registry; do not change production env now. With disabled gate, root retains legacy `/admin` redirect, operator pages/assets/API return 404. This does not remove legacy Admin bundle export, which remains a later cutover gate. Existing Registry Admin and network operations are separate. Before authorized rollout validate canonical HTTPS ingress, actual immediate proxy allowlist, overwritten forwarding headers, upstream isolation, TLS/cookies and browser behavior; check load/abuse bounds, lifecycle audit, account retention, supported suspension/recovery, backup and restore reconciliation, and later enrollment gates. No loopback profile in production. Do not expose Admin through a changed proxy policy.
 
 Backups contain hashes, session digests, recovery code digests, account state and rate limits. Restore from old snapshot can reactivate revoked/consumed credentials and old passwords. Follow linked backup runbook's mandatory reconciliation hold; no supported restore-safe operator credential reconciliation utility exists yet. Do not enable public Operator access after restore merely because health/readiness passes. Before release, implement and test an approved reconciliation procedure using current authoritative evidence; if unavailable remain disabled. Retain existing separate network revocation reconciliation requirements.
+
+## 6. Registration API candidate (E1-D.2a)
+
+Use the persistent local preview only after focused Docker acceptance; rebuild with `./start-dev.sh --build` and keep the existing volume. Run `./test.sh test:relay-registration-http` for the isolated owned registration lifecycle; do not copy live cookies or challenges into terminal logs. My Relays remains a placeholder until E1-D.3. Registration expiry is effective at 600 seconds even if cleanup is delayed. A lost create response cannot be retried to recover a challenge; list, cancel and explicitly recreate only within quotas when the UI is available. 409 admission_closed/replay/duplicate: do not auto-retry; 410 expired: create a fresh registration if allowed; 429/503: respect Retry-After. The Admin policy API is not available yet; do not edit live tables to simulate policy changes. Restore hold also covers stale registration challenge/state; no public enrollment until reconciliation is implemented.

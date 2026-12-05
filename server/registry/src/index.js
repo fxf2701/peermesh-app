@@ -19,6 +19,7 @@ const { createOperatorAuth } = require("./operator_auth");
 const { createOperatorRateLimits } = require("./operator_rate_limits");
 const { loadOperatorHttpConfig } = require("./operator_http_security");
 const { createOperatorHttp } = require("./operator_http");
+const { createRelayRegistrationStore } = require("./relay_registration_store");
 const { createOperatorPortal } = require("./operator_portal");
 const operatorConfig = loadOperatorHttpConfig();
 const config = loadConfig();
@@ -28,7 +29,8 @@ const adminAuth = createRegistryAdminAuth(config);
 const operatorStore = createOperatorStore(db);
 const operatorLimits = createOperatorRateLimits(db);
 const operatorAuth = createOperatorAuth(operatorStore);
-const operatorHttp = createOperatorHttp({ config: operatorConfig, auth: operatorAuth, limits: operatorLimits });
+const relayRegistrations = createRelayRegistrationStore(db);
+const operatorHttp = createOperatorHttp({ config: operatorConfig, auth: operatorAuth, limits: operatorLimits, registrations: relayRegistrations });
 const operatorPortal = createOperatorPortal({ config: operatorConfig, auth: operatorAuth });
 const federationSessions = createFederationSessionManager({ config, store });
 const clientAccessGrants = createClientAccessGrantManager({ config, store });
@@ -2027,7 +2029,7 @@ async function handleRequest(req, res) {
     log("info", "request", {
       request_id: requestId,
       method: req.method,
-      path,
+      path: path.startsWith("/operator/api/registrations") ? "/operator/api/registrations/*" : path,
       status: res.statusCode,
       duration_ms: Date.now() - startedAt,
     });
@@ -2042,6 +2044,11 @@ const cleanupTimer = setInterval(() => {
     operatorLimits.prune(now);
   } catch (err) {
     log("warn", "cleanup_failed", { error: String(err) });
+  }
+  try {
+    relayRegistrations.cleanup();
+  } catch {
+    log("warn", "relay_registration_cleanup_failed");
   }
 }, 60_000);
 
