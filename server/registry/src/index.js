@@ -1835,6 +1835,7 @@ async function handleRequest(req, res) {
         ok: true,
         feedback: {
           feedback_id: result.feedback.feedback_id,
+          feedback_type: result.feedback.feedback_type,
           status: result.feedback.status,
         },
         duplicate_collapsed: result.duplicate_collapsed === true,

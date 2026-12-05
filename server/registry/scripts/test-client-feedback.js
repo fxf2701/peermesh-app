@@ -52,8 +52,13 @@ async function main() {
       REGISTRY_DB_PATH: dbPath,
       REGISTRY_SHARED_SECRET: "test-registry-secret",
       REGISTRY_REQUIRE_SIGNATURE: "0",
+      // Test-only Admin fixture; Registry startup requires a password hash.
+      REGISTRY_ADMIN_USERNAME: "admin",
+      REGISTRY_ADMIN_PASSWORD_HASH: "scrypt$16384$8$1$c880d2df7323d9fdfc95083fd301508c$2b4a5142d0b35d012e7df68ae6e8f368d81bf48af40f8cb594fe7ad379cd9ca2",
+      REGISTRY_ADMIN_CREDENTIALS_FILE: "",
+      REGISTRY_ADMIN_ALLOW_PLAINTEXT_PASSWORD: "0",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "inherit"],
   });
 
   try {
@@ -91,6 +96,7 @@ async function main() {
     });
     assert(duplicate.res.status === 200, "duplicate feedback should be idempotent");
     assert(duplicate.payload.duplicate_collapsed === true, "duplicate should collapse");
+    assert(duplicate.payload.feedback?.feedback_type === "user_feedback", "duplicate should echo stored feedback type");
     console.log("PASS client_feedback_duplicate");
 
     const conflict = await api(baseUrl, "/v1/registry/client/feedback", {
@@ -133,6 +139,26 @@ async function main() {
     assert(legacyWithoutType.res.status === 201, "legacy feedback without type should be accepted");
     assert(legacyWithoutType.payload.feedback?.feedback_type === "user_feedback", "legacy feedback should default to user_feedback");
     console.log("PASS client_feedback_legacy_default_type");
+
+    const crashFeedback = {
+      ...baseFeedback,
+      feedback_id: "feedback-crash",
+      feedback_type: "crash_report",
+    };
+    const crash = await api(baseUrl, "/v1/registry/client/feedback", {
+      method: "POST",
+      body: crashFeedback,
+    });
+    assert(crash.res.status === 201, "crash report should be accepted");
+    assert(crash.payload.feedback?.feedback_type === "crash_report", "crash report should echo stored type");
+    const crashDuplicate = await api(baseUrl, "/v1/registry/client/feedback", {
+      method: "POST",
+      body: crashFeedback,
+    });
+    assert(crashDuplicate.res.status === 200 && crashDuplicate.payload.duplicate_collapsed === true,
+      "duplicate crash report should collapse");
+    assert(crashDuplicate.payload.feedback?.feedback_type === "crash_report", "duplicate crash report should echo stored type");
+    console.log("PASS client_feedback_crash_report_type");
   } finally {
     child.kill("SIGTERM");
     fs.rmSync(tempDir, { recursive: true, force: true });
