@@ -169,6 +169,11 @@ async function main() {
       reportA.payload.selection_effect.blocked_for_client === true,
       "report should activate pair cooldown for the reporting client"
     );
+    assert(
+      reportA.payload.selection_effect.corroborated === false &&
+        reportA.payload.selection_effect.suppress_global_introduction === false,
+      "one report below corroboration thresholds must not suppress global introductions"
+    );
     console.log("PASS client_abuse_report_accept");
 
     const duplicateReport = await api(baseUrl, "/v1/registry/client/reports", {
@@ -225,6 +230,39 @@ async function main() {
     );
     console.log("PASS client_abuse_report_rejects_unauthorized_relay");
 
+    // A single report reduces ranking before corroboration. With three eligible
+    // relays and a two-candidate cap, the reported relay is outside the list.
+    const grantBRanked = await api(baseUrl, "/v1/registry/client/sessions", {
+      method: "POST",
+      body: {
+        client_instance_id: "client-b",
+        requested_gids: ["group-2"],
+        requested_operations: ["fetch"],
+        network_hints: { region: "vn-south", transport: "https" },
+      },
+    });
+    assert(grantBRanked.res.status === 201, "ranked grant B should succeed");
+    assert(
+      grantBRanked.payload.grant.candidate_relays.length === 2 &&
+        grantBRanked.payload.grant.candidate_relays[0].relay_id === "relay-vn-02" &&
+        grantBRanked.payload.grant.candidate_relays[1].relay_id === "relay-sg-02",
+      "single report should lower ranking within the two-candidate cap"
+    );
+    console.log("PASS client_abuse_single_report_ranking");
+
+    // Remove truncation from the remaining eligibility checks, without
+    // changing any abuse thresholds or clearing the existing reports.
+    const candidatePolicyPatch = await api(baseUrl, "/admin/api/policy", {
+      method: "PATCH",
+      body: {
+        max_candidates_per_client_access_grant: 3,
+        reason: "distinguish candidate ranking from global abuse suppression",
+      },
+      cookie,
+      csrfToken,
+    });
+    assert(candidatePolicyPatch.res.status === 200, "candidate cap patch should succeed");
+
     const grantB = await api(baseUrl, "/v1/registry/client/sessions", {
       method: "POST",
       body: {
@@ -236,9 +274,12 @@ async function main() {
     });
     assert(grantB.res.status === 201, "grant B should succeed");
     assert(
-      grantB.payload.grant.candidate_relays.some((item) => item.relay_id === "relay-vn-01"),
-      "relay-vn-01 should still be visible before corroborating report"
+      grantB.payload.grant.candidate_relays.length === 3 &&
+        grantB.payload.grant.candidate_relays[2].relay_id === "relay-vn-01",
+      "relay-vn-01 should remain eligible but ranked last before corroboration"
     );
+
+    console.log("PASS client_abuse_uncorroborated_relay_eligible");
 
     const grantBSecondRelay = await api(baseUrl, "/v1/registry/client/sessions", {
       method: "POST",
@@ -265,6 +306,11 @@ async function main() {
       },
     });
     assert(reportB.res.status === 201, "second abuse report should be accepted");
+    assert(
+      reportB.payload.selection_effect.corroborated === true &&
+        reportB.payload.selection_effect.suppress_global_introduction === true,
+      "corroborated reports should activate global introduction suppression"
+    );
 
     const clientRateLimit = await api(baseUrl, "/v1/registry/client/reports", {
       method: "POST",
@@ -294,8 +340,10 @@ async function main() {
     });
     assert(grantC.res.status === 201, "grant C should succeed");
     assert(
-      grantC.payload.grant.candidate_relays[0].relay_id === "relay-vn-02",
-      "candidate selection should deprioritize the relay with corroborated abuse reports"
+      grantC.payload.grant.candidate_relays.length === 2 &&
+        grantC.payload.grant.candidate_relays[0].relay_id === "relay-vn-02" &&
+        grantC.payload.grant.candidate_relays[1].relay_id === "relay-sg-02",
+      "corroborated relay should be globally excluded even with room for three candidates"
     );
     console.log("PASS client_abuse_global_deprioritization");
 
