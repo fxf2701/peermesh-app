@@ -25,9 +25,9 @@ Production runtime files (paths relative to the deployed PeerMesh application di
 * password management: `server/registry/tools/production-node.sh` (`reset` / `recover`)
 * Admin credential: `/opt/peermesh/secrets/registry-admin-credentials.json`
 
-## Managed enrollment development (E1-A–E1-C)
+## Managed enrollment development (E1-A–E1-D)
 
-The new Operator Account/Portal is accepted in Development only, with the feature gate default off. Relay enrollment and legacy bundle removal remain pending. Do not enable the public feature yet. Registry Administrator and prospective Relay Operator are separate identities.
+Operator accounts, temporary Relay registration and admission policy APIs/UI are implemented in Development only, with the feature gate default off. E1-D.4 integrated Development acceptance passed on 2026-12-06 (27 headless suites, three Chromium groups, 10/10 integrated checks); signed authorization, verification, actual membership and legacy bundle removal remain pending. Do not enable the public feature yet. Registry Administrator and prospective Relay Operator are separate identities.
 
 - [Operator Authentication API](registry_operator_auth_api.md) — implemented wire/security contract
 - [Operator Portal guide](registry_operator_portal.md) — implemented routes, UI and security

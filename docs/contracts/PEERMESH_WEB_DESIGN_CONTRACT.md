@@ -5,7 +5,7 @@ Reference: owner-supplied official PeerMesh website Terms of Use screenshot; not
 
 ## Scope and adoption
 
-Preserve accepted Portal layout and account flows. Native HTML/CSS/JS, local system font, no external fonts/assets/CDN/tracking. Official Terms page is visual reference; Operator Portal adopted this foundation and passed owner visual review. Registry Admin and Relay Admin remain unchanged; use the same visual tokens when their alignment is scheduled. Do not redesign unrelated Admin workflows. No shared package or external runtime dependency is introduced; future shared stylesheet packaging must preserve standalone deployments. Existing project website is not modified.
+Preserve accepted Portal layout and account flows. Native HTML/CSS/JS, local system font, no external fonts/assets/CDN/tracking. Official Terms page is visual reference; Operator Portal adopted this foundation and passed owner visual review. The E1-D.3b Admin admission page adopts the same stylesheet and passed owner visual review and final E1-D.4 manual responsive acceptance on 2026-12-06; other Registry Admin pages and Relay Admin remain outside this adoption. Use the same visual tokens when their full alignment is scheduled. Do not redesign unrelated Admin workflows. No shared package or external runtime dependency is introduced; future shared stylesheet packaging must preserve standalone deployments. Existing project website is not modified.
 
 ## Semantic tokens
 
@@ -35,7 +35,7 @@ Preserve accepted Portal layout and account flows. Native HTML/CSS/JS, local sys
 - Light theme; body line-height 1.65. Headings weight 750, line-height 1.2; H1 clamp(1.9rem, 4.2vw, 3.2rem), H2 1.5rem, H3 1.2rem. Eyebrows uppercase, .75rem, .18em spacing. Monospace limited to recovery codes/technical values as appropriate.
 - Navy header with light brand/navigation, wrapping links, dark-text cyan primary buttons, outlined secondary buttons, visibly disabled controls. Cards white with light border and subtle shadow, 24px padding; notices cyan-tinted. Form labels and full-width inputs with consistent control radius and visible focus. Error text on red-tinted notice. Footer light slate.
 - Layout max-width 1120px, Portal 920px, centered single card max 600px; grid wraps cards; at <=660px hero single column, decorative network illustration hidden, tighter spacing and full-width action links. Preserve readable line length and avoid horizontal overflow.
-- Tables/list design for Relay records and Admin screens is future work; reuse surface, typography, borders and focus tokens, not an implemented table component. Keep status wording explicit; never rely solely on color.
+- E1-D.3a registration lists/details and E1-D.3b admission cards reuse surface, typography, borders and focus tokens. General-purpose tables, verified Relay lists and full Admin alignment remain future work. Keep status wording explicit; never rely solely on color.
 
 ## Behavior and accessibility
 

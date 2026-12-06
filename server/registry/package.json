@@ -9,6 +9,7 @@
     "admin:hash-password": "node scripts/hash-admin-password.js",
     "start": "node src/index.js",
     "check": "node --check src/*.js",
+    "test:relay-registration-maintenance": "node --test scripts/test-relay-registration-maintenance.js",
     "test:relay-registration-http": "node --test scripts/test-relay-registration-http.js",
     "test:admin-admission-http": "node --test scripts/test-admin-admission-http.js",
     "test:relay-registration-foundation": "node --test scripts/test-relay-registration-foundation.js",

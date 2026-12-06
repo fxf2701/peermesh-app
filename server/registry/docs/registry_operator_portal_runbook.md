@@ -1,6 +1,6 @@
 # Registry Operator Portal — Development & Operations Runbook
 
-E1-A–E1-C accepted development baseline (2026-12-05). Read [API contract](registry_operator_auth_api.md), [Portal guide](registry_operator_portal.md), [Docker testing](registry_docker_testing.md) and [backup/restore](registry_sqlite_backup_restore_runbook.md). This is not a public deployment authorization. Registry Admin is separate; full managed Relay enrollment remains unavailable. E1-D.2a Operator registration and E1-D.2b Admin admission APIs are Docker accepted. E1-D.3a Operator registration UI is accepted. E1-D.3b adds candidate Admin policy UI and Development-only Admin credential workflow, not verified membership.
+E1-A–E1-C accepted development baseline (2026-12-05). Read [API contract](registry_operator_auth_api.md), [Portal guide](registry_operator_portal.md), [Docker testing](registry_docker_testing.md) and [backup/restore](registry_sqlite_backup_restore_runbook.md). This is not a public deployment authorization. Registry Admin is separate; full managed Relay enrollment remains unavailable. E1-D.2a Operator registration and E1-D.2b Admin admission APIs are Docker accepted. E1-D.3a Operator registration UI is accepted. E1-D.3b Admin policy UI and Development-only Admin credential workflow passed Docker and core manual acceptance, not verified membership. E1-D.4 integrated Development acceptance passed on 2026-12-06; final Git checkpoint pending.
 
 ## 1. Persistent local preview and interactive test workspace (Development helper)
 
@@ -103,7 +103,7 @@ Backups contain hashes, session digests, recovery code digests, account state an
 
 ## 6. Registration and admission APIs (E1-D.2a/b)
 
-Use the persistent local preview only after focused Docker acceptance; rebuild with `./start-dev.sh --build` and keep the existing volume. Run `./test.sh test:relay-registration-http` for the isolated owned registration lifecycle; do not copy live cookies or challenges into terminal logs. E1-D.3a connects My Relays to the Operator API. Registration expiry is effective at 600 seconds even if cleanup is delayed. A lost create response cannot be retried to recover a challenge; list, cancel and explicitly recreate only within quotas when the UI is available. 409 admission_closed/replay/duplicate: do not auto-retry; 410 expired: create a fresh registration if allowed; 429/503: respect Retry-After. The Admin policy API was Docker accepted in E1-D.2b; run `./test.sh test:admin-admission-http`. Use isolated fixture credentials, never edit live tables to simulate policy changes. No supported preview Admin credential workflow or admission UI yet. Mode changes do not approve or activate a Relay. Restore hold also covers stale registration challenge/state; no public enrollment until reconciliation is implemented.
+Use the persistent local preview only after focused Docker acceptance; rebuild with `./start-dev.sh --build` and keep the existing volume. Run `./test.sh test:relay-registration-http` for the isolated owned registration lifecycle; do not copy live cookies or challenges into terminal logs. E1-D.3a connects My Relays to the Operator API. Registration expiry is effective at 600 seconds even if cleanup is delayed. A lost create response cannot be retried to recover a challenge; list, cancel and explicitly recreate only within quotas when the UI is available. 409 admission_closed/replay/duplicate: do not auto-retry; 410 expired: create a fresh registration if allowed; 429/503: respect Retry-After. The Admin policy API was Docker accepted in E1-D.2b; run `./test.sh test:admin-admission-http`. Use isolated fixture credentials, never edit live tables to simulate policy changes. The supported Development Admin credential and admission UI workflow is in §8. Mode changes do not approve or activate a Relay. Restore hold also covers stale registration challenge/state; no public enrollment until reconciliation is implemented.
 
 Admin admission API uses the same canonical ingress and feature gate as the Portal but separate Admin authentication, exact mutation Origin, `X-Admin-Request: 1`, CSRF and allowlisted reason codes. A 409 revision conflict requires rereading policy and explicit reconsideration; do not auto-retry. See [registration contract](../../../docs/contracts/RELAY_REGISTRATION_CONTRACT.md) in the project repository (not included in every standalone package). Production remains disabled; review legacy Admin cookie Secure, login protection and same-origin isolation before rollout.
 
@@ -113,10 +113,10 @@ Admin admission API uses the same canonical ingress and feature gate as the Port
 2. Open My Relays. Check real empty/list states, policy notice, Refresh, and responsive layout at desktop and narrow viewport. Register a Relay: domain HTTPS with a hostname you control (reserved example names are rejected), public IP HTTPS, and public IP HTTP. Check default 443/443/80 and custom port; IP profiles must not ask for a hostname or browser IP. Cancel earlier test registrations if quota is full. No endpoint connection or verification occurs.
 3. On success inspect one-time challenge screen, copy or select manually if desired, acknowledge loss and return. Do not share screenshots, clipboard contents, credentials or challenges. Confirm list and detail never show the challenge and reload cannot retrieve it. Only `Pending authorization`, `Cancelled`, `Expired` are supported; no membership.
 4. Open details; choose Cancel registration, then Keep registration to dismiss without mutation. Repeat and confirm; refresh to verify Cancelled. Rebuild/restart using lifecycle scripts if checking persistence; confirm account and retained registrations remain (expiry and retention still apply).
-5. For expiry, leave a test registration pending for ten minutes, refresh and expect Expired; countdown is estimated using browser clock. Verify no cancel button is usable for terminal state. Actual background cleanup timing and digest invalidation independent of a list read are reserved for E1-D.4 acceptance.
+5. For expiry, leave a test registration pending for ten minutes, refresh and expect Expired; countdown is estimated using browser clock. Verify no cancel button is usable for terminal state. Actual background cleanup timing and digest invalidation independent of a list read were verified in the E1-D.4 isolated maintenance test.
 6. Automated isolated browser test covers three policy modes, stale form after closure, pending quota, pagination, simulated lost create response and owner isolation. Do not alter live tables or attempt to extract credentials to simulate these. Use the supported E1-D.3b Development Admin workflow below. Record what was actually tested; remaining cases stay pending.
 
-## 8. Development Admin and admission policy (E1-D.3b candidate)
+## 8. Development Admin and admission policy (E1-D.3b)
 
 From the full Development checkout, first configure a unique test password (not a Production password):
 
@@ -133,4 +133,45 @@ Enter and confirm the password interactively (8–128 Unicode characters, at mos
 4. With two Admin tabs on the same revision, save one change in the first tab; attempt a different confirmed change in the stale tab. Expect 409, disabled editing and explicit Refresh; review the latest policy before a new deliberate update. No automatic retry. Return to Open after test.
 5. Logout from dashboard; direct admission URL redirects to Admin login. Stop/start preview and reauthenticate with the configured password; confirm policy, Operator account and registrations persist (expiry still applies). Rebuild preview and confirm again. If the password helper fails, check stderr and volume ownership without deleting the volume; if startup fails after changing hash, resolve before retrying. No production or main-stack changes.
 
-Acceptance: `./test.sh test:admin-admission-http` expects four groups, `./test.sh --all` 26 suites and `./test.sh --operator-browser` three Chromium groups. Actual helper lifecycle, Docker/browser and manual integrated acceptance are pending for E1-D.3b.
+Acceptance: `./test.sh test:admin-admission-http` expects four groups, `./test.sh --all` 26 suites and `./test.sh --operator-browser` three Chromium groups. Owner Docker/browser and core manual acceptance passed: 26 headless, 3 Chromium groups, 4 focused Admin groups and 11/15 manual checks. Final integrated checks subsequently passed; see §9.
+
+## 9. E1-D.4 integrated acceptance
+
+Baseline `bab7947` (owner-reported local commit). No production or main Compose stack changes. Use the separate persistent preview at `http://127.0.0.1:18090`, and never edit its DB to fake expiry. Automated acceptance uses disposable Docker fixtures.
+
+```bash
+cd ~/projects/peermesh-app/server/registry
+./test.sh test:relay-registration-maintenance
+./test.sh --all && ./test.sh --operator-browser
+```
+
+Expected: maintenance 1/1, 27 headless suites, 3/3 Chromium groups, zero failures. The maintenance suite uses fixture timestamps, the actual 60-second timer and read-only database observations; it never mounts the persistent preview volume. A successful list read showing Expired does not alone prove digest invalidation or pruning.
+
+Repeatable manual acceptance procedure (all previously deferred checks subsequently PASS as of 2026-12-06):
+
+1. Two Admin tabs: load the same revision; save Closed with Maintenance in tab A, then select Approval required and Policy review in stale tab B and confirm. Expect conflict; refresh B explicitly and restore Open with Reopen admission. Verify Operator Portal sees Open.
+2. Admin credential stop/start and Operator persistence: with Open, create a test registration and record its non-secret ID. Do not share challenge, cookies or password. Stop/start preview with the commands below; login again as `preview-admin` and the existing Operator Account, locate the same registration (it may legitimately be Expired; retention is 24 h after termination). Confirm policy is preserved. Cancel any still-pending test registration once finished.
+
+```bash
+./stop-dev.sh preview && ./start-dev.sh preview
+curl -fsS http://127.0.0.1:18090/healthz
+```
+
+3. Responsive layout: at approximately 375px viewport width check `/admin/admission` and `/operator/relays`, including controls, readable notices and no horizontal overflow. No new secrets in screenshots.
+
+### Recorded acceptance — 2026-12-06 (owner-reported)
+
+| Check | Result |
+|---|---|
+| Development Preview stop/start | PASS |
+| Registry health after restart | PASS |
+| Actual maintenance timer | PASS (focused and full regression, 1/1 each) |
+| Full headless regression | PASS (27/27 suites) |
+| Chromium regression | PASS (3/3 groups) |
+| Revision conflict across two Admin tabs | PASS |
+| Admin password persistence after stop/start | PASS |
+| Operator Account and registration persistence | PASS |
+| Admission policy persistence | PASS |
+| Responsive layout | PASS |
+
+Final integrated checklist 10/10 PASS. Focused timer subtest duration 60844.83218 ms; full regression timer subtest duration 60845.218814 ms. No reported failures. All four E1-D.3b deferred manual checks are now confirmed; credential rebuild persistence and the three admission modes were already manually accepted at E1-D.3b. Final Git checkpoint pending. No new application change is included in this documentation closure. Record PASS/FAIL/NOT VERIFIED for future repetitions; a deferral is not PASS. Preserve public release holds, including old registration challenge/policy state after restore, legacy Admin authentication, HTTPS ingress, secure public HTTP sessions, legacy export retirement and actual signed Relay verification.

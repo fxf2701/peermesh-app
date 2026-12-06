@@ -37,6 +37,7 @@ ALL_SUITES=(
     test:relay-registration-foundation
     test:relay-registration-http
     test:admin-admission-http
+    test:relay-registration-maintenance
 )
 
 usage() {

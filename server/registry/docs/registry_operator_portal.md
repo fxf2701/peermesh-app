@@ -59,7 +59,7 @@ shadows. The primary cyan button uses dark text for contrast; focus states
 remain visible. The font is a local system stack, not a downloaded webfont.
 No logo asset or external stylesheet is added by this change.
 
-The E1-C style patch kept the existing Portal layout and account flows. E1-D.3a adds registration views using these tokens; Registry Admin and Relay Admin remain intentionally unchanged. Use the
+The E1-C style patch kept the existing Portal layout and account flows. E1-D.3a adds registration views using these tokens; E1-D.3b adds the separate Admin admission page with shared tokens; other Registry Admin pages and Relay Admin remain intentionally unchanged. Use the
 same semantic token names as the starting point for their future alignment,
 then extract a shared stylesheet when its packaging scope is agreed.
 
@@ -68,3 +68,5 @@ Project-level PeerMesh Web Design Contract records the accepted tokens and futur
 ## Temporary Relay registrations (E1-D.3a accepted)
 
 Open My Relays, refresh the owned list, choose Register a Relay, declare an endpoint profile and public port (hostname only for domain HTTPS). Creation returns a one-time challenge; acknowledge the loss warning before returning to the list. Copy only explicitly, or use the manual selection fallback. The UI clears the challenge on continue/pagehide and never stores it in URLs or browser storage. Detail and confirmed cancellation use the existing authenticated registration API. Pagination and Refresh fetch authoritative records; countdowns are estimates, not lifecycle decisions. Closed admission disables creation; the server also enforces policy, including changes after the form is opened. On an uncertain creation result, check the list before a new submission. No endpoint authorization/verification, trust assignment, activation or membership is available. E1-D.3a passed 26 headless suites, two Chromium groups and 15 manual checks; follow the Portal runbook for operation.
+
+E1-D.4 final Development acceptance (2026-12-06): 27/27 headless suites, 3/3 Chromium groups and 10/10 integrated checks passed, including account/registration and policy persistence and responsive layout. See Portal runbook §9. Public enrollment remains disabled pending the remaining release gates.
